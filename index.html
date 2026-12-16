@@ -77,6 +77,8 @@ dialog form{padding:20px}dialog h2{margin:0 0 4px}
 dialog .act{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#14161a;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.on{opacity:1}
+body.fuera #topnav,body.fuera .tabs{display:none!important}
+.aviso{background:var(--amberbg);color:var(--ink);border-radius:12px;padding:12px 14px;margin:0 0 16px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){.hm{display:none}th,td{padding:8px 6px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 </style>
@@ -93,14 +95,83 @@ dialog .act{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-
 <button data-v="ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
 </div>
 <dialog id="dlg"></dialog>
+<script src="config.js"></script>
+<script src="supabase.js"></script>
 <div class="toast" id="toast"></div>
 <script>
 {
 const KEY='prestamos.v1';
-let db={clientes:[],prestamos:[],pagos:[],ajustes:{moneda:'COP'}};
+const vacio=()=>({clientes:[],prestamos:[],pagos:[],ajustes:{moneda:'COP'}});
+let db=vacio();
 let storageOk=true;
-try{const raw=localStorage.getItem(KEY);if(raw)db=Object.assign(db,JSON.parse(raw))}catch(e){storageOk=false}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db));storageOk=true}catch(e){storageOk=false}};
+const CFG=window.APP_CONFIG||{};
+const cloud=!!(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase);
+let sb=null,user=null,cargando=false,pendiente=false,synced=null,syncQ=Promise.resolve();
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){storageOk=false;return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v);storageOk=true}catch(e){storageOk=false}};
+const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
+if(!cloud){const raw=lsGet(KEY);if(raw)try{db=Object.assign(vacio(),JSON.parse(raw))}catch(e){}}
+
+/* ---------- Nube (Supabase) ---------- */
+const CAMPOS={clientes:['id','nombre','telefono','documento','direccion','notas'],
+ prestamos:['id','cliente','capital','tasa','modo','frecuencia','cuotas','inicio','sinDomingo','notas'],
+ pagos:['id','prestamo','monto','fecha','nota']};
+const NUM={prestamos:['capital','tasa','cuotas'],pagos:['monto']};
+const limpiar=(t,r)=>{const o={};for(const c of CAMPOS[t])o[c]=r[c]??null;for(const c of NUM[t]||[])o[c]=Number(o[c]);if(t==='prestamos')o.sinDomingo=!!o.sinDomingo;return o};
+const foto=()=>{const s={};for(const t in CAMPOS){s[t]={};for(const r of db[t]){const o=limpiar(t,r);s[t][o.id]=JSON.stringify(o)}}s.moneda=db.ajustes.moneda;return s};
+const cacheKey=()=>'prestamos.nube.'+user.id;
+const guardarCache=()=>lsSet(cacheKey(),JSON.stringify({db,synced,pendiente}));
+async function sync(){
+ if(!user||!synced)return;
+ const s=foto();
+ try{
+  for(const t of ['clientes','prestamos','pagos']){
+   const up=Object.entries(s[t]).filter(([id,j])=>synced[t][id]!==j);
+   if(up.length){const {error}=await sb.from(t).upsert(up.map(([,j])=>({...JSON.parse(j),user_id:user.id})));if(error)throw error;for(const [id,j] of up)synced[t][id]=j}
+  }
+  for(const t of ['pagos','prestamos','clientes']){
+   const del=Object.keys(synced[t]).filter(id=>!(id in s[t]));
+   if(del.length){const {error}=await sb.from(t).delete().in('id',del);if(error)throw error;for(const id of del)delete synced[t][id]}
+  }
+  if(synced.moneda!==s.moneda){const {error}=await sb.from('ajustes').upsert({user_id:user.id,moneda:s.moneda});if(error)throw error;synced.moneda=s.moneda}
+  if(pendiente){pendiente=false;toast('Cambios guardados en la nube')}
+ }catch(e){console.error(e);if(!pendiente)toast('Sin conexión: se guardará cuando vuelva el internet');pendiente=true}
+ guardarCache();
+}
+const save=()=>{
+ if(!cloud){lsSet(KEY,JSON.stringify(db));return}
+ if(!user)return;
+ guardarCache();syncQ=syncQ.then(sync);
+};
+async function traer(t){
+ const out=[];for(let i=0;;i+=1000){const {data,error}=await sb.from(t).select('*').order('creado').range(i,i+999);if(error)throw error;out.push(...data);if(data.length<1000)break}
+ return out;
+}
+async function cargarUsuario(u){
+ user=u;cargando=true;
+ const raw=lsGet(cacheKey());let cache=null;try{cache=raw&&JSON.parse(raw)}catch(e){}
+ if(cache){db=Object.assign(vacio(),cache.db);synced=cache.synced;pendiente=cache.pendiente;cargando=false}
+ render();
+ try{
+  if(cache&&cache.pendiente&&cache.synced){await (syncQ=syncQ.then(sync));if(pendiente)return}
+  const [c,p,g,a]=await Promise.all([traer('clientes'),traer('prestamos'),traer('pagos'),sb.from('ajustes').select('moneda').maybeSingle()]);
+  if(user!==u)return;
+  db={clientes:c.map(r=>limpiar('clientes',r)),prestamos:p.map(r=>limpiar('prestamos',r)),pagos:g.map(r=>limpiar('pagos',r)),ajustes:{moneda:a.data?.moneda||'COP'}};
+  synced=foto();pendiente=false;guardarCache();
+ }catch(e){console.error(e);if(!cache)toast('No se pudieron cargar tus datos. Revisa tu internet.')}
+ cargando=false;render();
+}
+if(cloud){
+ sb=supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+ sb.auth.onAuthStateChange((ev,session)=>{setTimeout(()=>{
+  const u=session?.user||null;
+  if(ev==='PASSWORD_RECOVERY')formNuevaClave();
+  if(u&&(!user||user.id!==u.id))cargarUsuario(u);
+  else if(!u&&user){lsDel(cacheKey());user=null;synced=null;db=vacio();view='inicio';render()}
+  else if(!u&&ev==='INITIAL_SESSION')render();
+ },0)});
+ addEventListener('online',()=>{if(pendiente)save()});
+}
 
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -170,10 +241,56 @@ function estado(l){
 const tagFor=e=>e.estadoGeneral==='pagado'?'<span class="tag ok">Pagado</span>':e.estadoGeneral==='atrasado'?`<span class="tag late">Atrasado ${e.dias} d</span>`:'<span class="tag">Al día</span>';
 const nombre=c=>c?esc(c.nombre):'<i>Cliente borrado</i>';
 
+/* ---------- Cuenta ---------- */
+let modoLogin='entrar';
+function vLogin(){
+ const t={entrar:['Entrar','Entra con tu correo y contraseña.'],crear:['Crear cuenta','Cada cuenta tiene sus propios clientes y préstamos.'],olvido:['Recuperar contraseña','Te enviaremos un correo para crear una nueva.']}[modoLogin];
+ return `<div style="max-width:420px;margin:4vh auto 0">
+ <h1>${t[0]}</h1><p class="note">${t[1]}</p>
+ <form id="loginForm" novalidate>
+ <label for="l-email">Correo</label><input id="l-email" name="email" type="email" autocomplete="username email" inputmode="email" required>
+ ${modoLogin!=='olvido'?`<label for="l-pass">Contraseña</label><input id="l-pass" name="password" type="password" autocomplete="${modoLogin==='crear'?'new-password':'current-password'}" minlength="6" required>`:''}
+ <p class="note" id="l-msg" role="status"></p>
+ <button class="pri" style="width:100%;margin-top:6px">${t[0]}</button>
+ </form>
+ <div class="row" style="margin-top:14px;justify-content:space-between">
+ ${modoLogin!=='entrar'?'<button class="link" data-login="entrar">Ya tengo cuenta</button>':'<button class="link" data-login="crear">Crear cuenta nueva</button>'}
+ ${modoLogin==='entrar'?'<button class="link" data-login="olvido">Olvidé mi contraseña</button>':''}
+ </div></div>`;
+}
+async function enviarLogin(f){
+ const fd=Object.fromEntries(new FormData(f)),msg=$('#l-msg'),btn=f.querySelector('button');
+ const email=(fd.email||'').trim();
+ if(!email.includes('@')){msg.textContent='Escribe tu correo.';return}
+ if(modoLogin!=='olvido'&&(fd.password||'').length<6){msg.textContent='La contraseña debe tener al menos 6 caracteres.';return}
+ btn.disabled=true;msg.textContent='Un momento…';
+ const url=location.origin+location.pathname;
+ let r;
+ if(modoLogin==='entrar')r=await sb.auth.signInWithPassword({email,password:fd.password});
+ else if(modoLogin==='crear')r=await sb.auth.signUp({email,password:fd.password,options:{emailRedirectTo:url}});
+ else r=await sb.auth.resetPasswordForEmail(email,{redirectTo:url});
+ btn.disabled=false;
+ if(r.error){const m=r.error.message||'';msg.textContent=/invalid login/i.test(m)?'Correo o contraseña incorrectos.':/not confirmed/i.test(m)?'Primero confirma tu correo con el enlace que te enviamos.':/already registered/i.test(m)?'Ese correo ya tiene cuenta. Toca "Ya tengo cuenta".':/fetch|network/i.test(m)?'No hay conexión a internet.':'No se pudo: '+m;return}
+ if(modoLogin==='crear'&&!r.data.session){msg.textContent='Listo. Te enviamos un correo: toca el enlace para confirmar tu cuenta y luego entra aquí.';modoLogin='entrar';return}
+ if(modoLogin==='olvido')msg.textContent='Si el correo tiene cuenta, te llegará un enlace para crear una nueva contraseña.';
+}
+function formNuevaClave(){
+ abrir(`<h2>Nueva contraseña</h2><label for="n-pass">Escribe tu nueva contraseña</label><input id="n-pass" name="password" type="password" autocomplete="new-password" minlength="6">
+ <p class="note" id="err" style="color:var(--red)"></p><div class="act"><button class="pri" value="ok">Guardar</button></div>`,
+ fd=>{if((fd.password||'').length<6){dlg.querySelector('#err').textContent='Mínimo 6 caracteres.';return false}
+  sb.auth.updateUser({password:fd.password}).then(({error})=>{if(error)toast('No se pudo cambiar: '+error.message);else{toast('Contraseña cambiada');dlg.close()}});return false});
+}
+function localPendiente(){
+ if(!cloud||!user)return null;const raw=lsGet(KEY);if(!raw)return null;
+ try{const d=JSON.parse(raw);return (d.prestamos?.length||d.clientes?.length)?d:null}catch(e){return null}
+}
 let view='inicio',param=null,filtro='activos',busca='';
 function go(v,p){view=v;param=p??null;render();window.scrollTo(0,0)}
 function render(){
  for(const b of document.querySelectorAll('[data-v]'))b.classList.toggle('on',b.dataset.v===view||(view==='prestamo'&&b.dataset.v==='prestamos')||(view==='cliente'&&b.dataset.v==='clientes'));
+ const fuera=cloud&&!user;document.body.classList.toggle('fuera',fuera);
+ if(fuera){$('#app').innerHTML=vLogin();return}
+ if(cloud&&cargando&&!db.prestamos.length&&!db.clientes.length){$('#app').innerHTML='<p class="note">Cargando tus datos…</p>';return}
  $('#app').innerHTML=({inicio:vInicio,prestamos:vPrestamos,clientes:vClientes,ajustes:vAjustes,prestamo:vPrestamo,cliente:vCliente}[view]||vInicio)();
 }
 
@@ -185,6 +302,9 @@ function itemPrestamo(l,e,extra){
 }
 
 function vInicio(){
+ const lp=localPendiente(),banner=lp?`<div class="aviso"><b>Tienes datos guardados en este celular sin cuenta</b> (${lp.clientes.length} clientes, ${lp.prestamos.length} préstamos).<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal">Subirlos a mi cuenta</button><button data-act="ignorarLocal">No, ignorarlos</button></div></div>`:'';
+ return banner+vInicio2()}
+function vInicio2(){
  if(!db.prestamos.length&&!db.clientes.length)return `<h1>Bienvenido</h1>
  <p>Aquí llevas tus préstamos: clientes, cuotas, pagos y atrasos. Empieza creando tu primer préstamo.</p>
  <div class="row"><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button><button data-act="ejemplo">Ver con datos de ejemplo</button></div>
@@ -270,9 +390,10 @@ function vPrestamo(){
 function vAjustes(){
  const monedas=[['COP','Peso colombiano'],['MXN','Peso mexicano'],['USD','Dólar'],['EUR','Euro'],['PEN','Sol peruano'],['CLP','Peso chileno'],['ARS','Peso argentino'],['GTQ','Quetzal'],['DOP','Peso dominicano'],['BOB','Boliviano']];
  return `<h1>Ajustes</h1>
+ ${cloud&&user?`<h2>Tu cuenta</h2><p>Entraste como <b>${esc(user.email)}</b>. Tus datos se guardan en la nube y los ves desde cualquier celular o computador con esta cuenta.${pendiente?' <span class="tag part">Hay cambios sin subir</span>':''}</p><button data-act="salir">Cerrar sesión</button>`:''}
  <label for="moneda">Moneda</label><select id="moneda">${monedas.map(([c,n])=>`<option value="${c}" ${db.ajustes.moneda===c?'selected':''}>${n} (${c})</option>`).join('')}</select>
  <h2>Copia de seguridad</h2>
- <p>Tus datos se guardan solo en este navegador. Haz una copia de vez en cuando y guárdala en tu correo o en la nube; así no pierdes nada si cambias de celular o borras el navegador.</p>
+ <p>${cloud?'Además de la nube, puedes descargar una copia de tus datos.':'Tus datos se guardan solo en este navegador.'} Haz una copia de vez en cuando y guárdala en tu correo o en la nube; así no pierdes nada si cambias de celular o borras el navegador.</p>
  <div class="row"><button class="pri" data-act="exportar">Descargar copia</button><button data-act="copiar">Copiar copia</button><button data-act="importar">Restaurar copia</button></div>
  <input type="file" id="archivo" accept="application/json,.json" hidden>
  <h2>Instalar en el celular</h2>
@@ -284,10 +405,12 @@ function vAjustes(){
 
 /* ---------- Diálogos ---------- */
 const dlg=$('#dlg');
+let abiertos=0;
 function abrir(html,onSubmit,onInput){
+ abiertos++;
  dlg.innerHTML=`<form method="dialog" novalidate>${html}</form>`;
  const f=dlg.querySelector('form');
- f.addEventListener('submit',ev=>{ev.preventDefault();if(ev.submitter?.value==='cancel'){dlg.close();return}const fd=Object.fromEntries(new FormData(f));if(onSubmit(fd,f)!==false)dlg.close()});
+ f.addEventListener('submit',ev=>{ev.preventDefault();if(ev.submitter?.value==='cancel'){dlg.close();return}const fd=Object.fromEntries(new FormData(f)),n=++abiertos;if(onSubmit(fd,f)!==false&&n===abiertos)dlg.close()});
  if(onInput){f.addEventListener('input',()=>onInput(f));onInput(f)}
  dlg.showModal();
 }
@@ -394,6 +517,7 @@ function ejemplo(){
 
 /* ---------- Eventos ---------- */
 document.addEventListener('click',ev=>{
+ const lg=ev.target.closest('[data-login]');if(lg){modoLogin=lg.dataset.login;render();return}
  const t=ev.target.closest('[data-v],[data-go],[data-open],[data-cli],[data-act]');if(!t)return;
  if(t.dataset.v){busca='';go(t.dataset.v);return}
  if(t.dataset.go){go(t.dataset.go);return}
@@ -406,11 +530,14 @@ document.addEventListener('click',ev=>{
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
+ else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{sb.auth.signOut()});
+ else if(a==='subirLocal'){const lp=localPendiente();if(lp){const ids=t=>new Set(db[t].map(x=>x.id));for(const t of ['clientes','prestamos','pagos']){const h=ids(t);db[t].push(...(lp[t]||[]).filter(x=>!h.has(x.id)))}lsSet(KEY+'.subido',JSON.stringify(lp));lsDel(KEY);save();toast('Datos subidos a tu cuenta');render()}}
+ else if(a==='ignorarLocal'){const raw=lsGet(KEY);if(raw)lsSet(KEY+'.ignorado',raw);lsDel(KEY);render()}
  else if(a==='borrarPago')confirmar('Borrar pago','¿Seguro que quieres borrar este pago?','Borrar',()=>{db.pagos=db.pagos.filter(p=>p.id!==id);toast('Pago borrado')});
  else if(a==='borrarPrestamo')confirmar('Borrar préstamo','Se borrará el préstamo con todos sus pagos. No se puede deshacer.','Borrar',()=>{db.pagos=db.pagos.filter(p=>p.prestamo!==id);db.prestamos=db.prestamos.filter(l=>l.id!==id);view='prestamos';toast('Préstamo borrado')});
  else if(a==='borrarCliente'){const n=db.prestamos.filter(l=>l.cliente===id).length;
   confirmar('Borrar cliente',n?`Este cliente tiene ${n} préstamo${n===1?'':'s'}; también se borrarán con sus pagos. No se puede deshacer.`:'¿Seguro que quieres borrar este cliente?','Borrar',()=>{const ids=db.prestamos.filter(l=>l.cliente===id).map(l=>l.id);db.pagos=db.pagos.filter(p=>!ids.includes(p.prestamo));db.prestamos=db.prestamos.filter(l=>l.cliente!==id);db.clientes=db.clientes.filter(c=>c.id!==id);view='clientes';toast('Cliente borrado')})}
- else if(a==='borrarTodo')confirmar('Borrar todos los datos','Se borrarán todos los clientes, préstamos y pagos de este navegador. Haz antes una copia si la quieres guardar.','Borrar todo',()=>{db={clientes:[],prestamos:[],pagos:[],ajustes:db.ajustes};view='inicio';toast('Datos borrados')});
+ else if(a==='borrarTodo')confirmar('Borrar todos los datos',`Se borrarán todos los clientes, préstamos y pagos ${cloud?'de tu cuenta':'de este navegador'}. Haz antes una copia si la quieres guardar.`,'Borrar todo',()=>{db={clientes:[],prestamos:[],pagos:[],ajustes:db.ajustes};view='inicio';toast('Datos borrados')});
  else if(a==='exportar'){try{const b=new Blob([backupText()],{type:'application/json'}),u=URL.createObjectURL(b),x=document.createElement('a');x.href=u;x.download=`prestamos-${today()}.json`;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('Copia descargada')}catch(e){toast('No se pudo descargar; usa “Copiar copia”')}}
  else if(a==='copiar'){navigator.clipboard.writeText(backupText()).then(()=>toast('Copia copiada; pégala en una nota o correo')).catch(()=>toast('No se pudo copiar'))}
  else if(a==='importar'){
@@ -420,6 +547,7 @@ document.addEventListener('click',ev=>{
   dlg.querySelector('#elegir').onclick=()=>$('#archivo').click();
  }
 });
+document.addEventListener('submit',ev=>{if(ev.target.id==='loginForm'){ev.preventDefault();enviarLogin(ev.target).catch(e=>{$('#l-msg').textContent='No hay conexión a internet.';ev.target.querySelector('button').disabled=false})}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.classList?.contains('item'))ev.target.click()});
 document.addEventListener('input',ev=>{
  if(ev.target.id==='busca'){busca=ev.target.value;const pos=ev.target.selectionStart;render();const b=$('#busca');b.focus();b.setSelectionRange(pos,pos)}
@@ -430,7 +558,7 @@ document.addEventListener('change',ev=>{
  if(ev.target.id==='archivo'){const f=ev.target.files[0];if(f){if(dlg.open)dlg.close();f.text().then(restaurar)}ev.target.value=''}
 });
 
-render();
+if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
 </script>

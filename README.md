@@ -5,3 +5,13 @@ App web para llevar el control de préstamos: clientes, préstamos con interés 
 - Funciona sin servidor: los datos se guardan en el navegador del dispositivo (usa **Ajustes → Copia de seguridad** de vez en cuando).
 - Se instala en el celular como app (PWA): en iPhone, Safari → Compartir → "Agregar a pantalla de inicio"; en Android, Chrome → menú → "Instalar app".
 - Se publica gratis con GitHub Pages desde la rama `main`.
+
+## Cuentas de usuario (opcional)
+
+Con Supabase cada persona se registra con correo y contraseña y ve solo sus datos:
+
+1. Crear un proyecto gratis en supabase.com y ejecutar `supabase.sql` en el SQL Editor.
+2. En Authentication → URL Configuration, poner la dirección de la app como Site URL.
+3. Poner la Project URL y la clave anon/publishable en `config.js`.
+
+Si `config.js` está vacío, la app guarda todo solo en el navegador.
