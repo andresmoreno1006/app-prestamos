@@ -110,7 +110,6 @@ let sb=null,user=null,cargando=false,pendiente=false,synced=null,syncQ=Promise.r
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){storageOk=false;return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v);storageOk=true}catch(e){storageOk=false}};
 const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
-if(!cloud){const raw=lsGet(KEY);if(raw)try{db=Object.assign(vacio(),JSON.parse(raw))}catch(e){}}
 
 /* ---------- Nube (Supabase) ---------- */
 const CAMPOS={clientes:['id','nombre','telefono','documento','direccion','notas'],
@@ -139,7 +138,7 @@ async function sync(){
  guardarCache();
 }
 const save=()=>{
- if(!cloud){lsSet(KEY,JSON.stringify(db));return}
+ if(!cloud){if(user)lsSet(dataKey(user.id),JSON.stringify(db));return}
  if(!user)return;
  guardarCache();syncQ=syncQ.then(sync);
 };
@@ -284,12 +283,63 @@ function localPendiente(){
  if(!cloud||!user)return null;const raw=lsGet(KEY);if(!raw)return null;
  try{const d=JSON.parse(raw);return (d.prestamos?.length||d.clientes?.length)?d:null}catch(e){return null}
 }
+/* ---------- Usuarios locales (sin base de datos) ---------- */
+const UKEY='prestamos.usuarios',SKEY='prestamos.sesion',dataKey=id=>'prestamos.u.'+id;
+const usuarios=()=>{try{return JSON.parse(lsGet(UKEY)||'[]')}catch(e){return[]}};
+async function hashPin(pin,salt){
+ const txt=salt+':'+pin;
+ try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(txt));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+ catch(e){let h=5381;for(const c of txt)h=(h*33^c.charCodeAt(0))>>>0;return 'd'+h.toString(16)}
+}
+function entrarLocal(u){
+ user={id:u.id,nombre:u.nombre};lsSet(SKEY,u.id);
+ db=vacio();const raw=lsGet(dataKey(u.id));if(raw)try{db=Object.assign(vacio(),JSON.parse(raw))}catch(e){}
+ view='inicio';busca='';
+}
+let perfilSel=null;
+function vPerfiles(){
+ const us=usuarios();
+ if(!us.length||modoLogin==='crear')return `<div style="max-width:420px;margin:4vh auto 0">
+ <h1>${us.length?'Nuevo usuario':'Crea tu usuario'}</h1>
+ <p class="note">Cada usuario tiene sus propios clientes y préstamos, separados de los demás. El PIN evita que otra persona en este celular entre a tus datos.</p>
+ <form id="perfilForm" novalidate>
+ <label for="u-nombre">Nombre</label><input id="u-nombre" name="nombre" autocomplete="name" required>
+ <div class="grid2"><div><label for="u-pin">PIN (4 a 8 números)</label><input id="u-pin" name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></div>
+ <div><label for="u-pin2">Repite el PIN</label><input id="u-pin2" name="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></div></div>
+ <p class="note" id="l-msg" role="status" style="color:var(--red)"></p>
+ <button class="pri" style="width:100%;margin-top:6px">Crear usuario</button></form>
+ ${us.length?'<p><button class="link" data-login="entrar">‹ Volver</button></p>':''}</div>`;
+ return `<div style="max-width:420px;margin:4vh auto 0"><h1>¿Quién eres?</h1><p class="note">Elige tu usuario y escribe tu PIN.</p>
+ <div class="list" style="margin-top:14px">${us.map(u=>`<div class="item" tabindex="0" data-perfil="${esc(u.id)}"><div class="sp t">${esc(u.nombre)}</div>${perfilSel===u.id?'':'<span class="note">›</span>'}</div>
+ ${perfilSel===u.id?`<form id="pinForm" novalidate style="padding:0 16px 16px"><label for="p-pin">PIN de ${esc(u.nombre)}</label><input id="p-pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" autofocus>
+ <p class="note" id="l-msg" role="status" style="color:var(--red)"></p><button class="pri" style="width:100%">Entrar</button></form>`:''}`).join('')}</div>
+ <p style="margin-top:14px"><button class="link" data-login="crear">+ Crear otro usuario</button></p></div>`;
+}
+async function crearPerfil(f){
+ const fd=Object.fromEntries(new FormData(f)),msg=$('#l-msg'),nombre=(fd.nombre||'').trim();
+ if(!nombre){msg.textContent='Escribe tu nombre.';return}
+ if(!/^\d{4,8}$/.test(fd.pin||'')){msg.textContent='El PIN debe tener de 4 a 8 números.';return}
+ if(fd.pin!==fd.pin2){msg.textContent='Los PIN no coinciden.';return}
+ const us=usuarios();if(us.some(u=>u.nombre.toLowerCase()===nombre.toLowerCase())){msg.textContent='Ya hay un usuario con ese nombre.';return}
+ const salt=uid(),u={id:uid(),nombre,salt,hash:await hashPin(fd.pin,salt)};
+ us.push(u);lsSet(UKEY,JSON.stringify(us));
+ const viejo=!us.slice(0,-1).length&&lsGet(KEY);
+ if(viejo){lsSet(dataKey(u.id),viejo);lsSet(KEY+'.migrado',viejo);lsDel(KEY)}
+ entrarLocal(u);modoLogin='entrar';render();
+ toast(viejo?'Usuario creado. Tus préstamos anteriores quedaron en tu usuario':'Usuario creado');
+}
+async function entrarPerfil(f){
+ const pin=new FormData(f).get('pin')||'',u=usuarios().find(x=>x.id===perfilSel),msg=$('#l-msg');
+ if(!u)return;
+ if(await hashPin(pin,u.salt)!==u.hash){msg.textContent='PIN incorrecto.';f.pin.value='';f.pin.focus();return}
+ perfilSel=null;entrarLocal(u);render();
+}
 let view='inicio',param=null,filtro='activos',busca='';
 function go(v,p){view=v;param=p??null;render();window.scrollTo(0,0)}
 function render(){
  for(const b of document.querySelectorAll('[data-v]'))b.classList.toggle('on',b.dataset.v===view||(view==='prestamo'&&b.dataset.v==='prestamos')||(view==='cliente'&&b.dataset.v==='clientes'));
- const fuera=cloud&&!user;document.body.classList.toggle('fuera',fuera);
- if(fuera){$('#app').innerHTML=vLogin();return}
+ const fuera=!user;document.body.classList.toggle('fuera',fuera);
+ if(fuera){$('#app').innerHTML=cloud?vLogin():vPerfiles();return}
  if(cloud&&cargando&&!db.prestamos.length&&!db.clientes.length){$('#app').innerHTML='<p class="note">Cargando tus datos…</p>';return}
  $('#app').innerHTML=({inicio:vInicio,prestamos:vPrestamos,clientes:vClientes,ajustes:vAjustes,prestamo:vPrestamo,cliente:vCliente}[view]||vInicio)();
 }
@@ -390,6 +440,7 @@ function vPrestamo(){
 function vAjustes(){
  const monedas=[['COP','Peso colombiano'],['MXN','Peso mexicano'],['USD','Dólar'],['EUR','Euro'],['PEN','Sol peruano'],['CLP','Peso chileno'],['ARS','Peso argentino'],['GTQ','Quetzal'],['DOP','Peso dominicano'],['BOB','Boliviano']];
  return `<h1>Ajustes</h1>
+ ${!cloud&&user?`<h2>Tu usuario</h2><p>Estás como <b>${esc(user.nombre)}</b>. Tus datos se guardan en este celular, separados de los otros usuarios.</p><div class="row"><button data-act="salir">Cerrar sesión</button><button class="danger" data-act="borrarUsuario">Borrar mi usuario</button></div>`:''}
  ${cloud&&user?`<h2>Tu cuenta</h2><p>Entraste como <b>${esc(user.email)}</b>. Tus datos se guardan en la nube y los ves desde cualquier celular o computador con esta cuenta.${pendiente?' <span class="tag part">Hay cambios sin subir</span>':''}</p><button data-act="salir">Cerrar sesión</button>`:''}
  <label for="moneda">Moneda</label><select id="moneda">${monedas.map(([c,n])=>`<option value="${c}" ${db.ajustes.moneda===c?'selected':''}>${n} (${c})</option>`).join('')}</select>
  <h2>Copia de seguridad</h2>
@@ -517,6 +568,7 @@ function ejemplo(){
 
 /* ---------- Eventos ---------- */
 document.addEventListener('click',ev=>{
+ const pf=ev.target.closest('[data-perfil]');if(pf){perfilSel=perfilSel===pf.dataset.perfil?null:pf.dataset.perfil;render();$('#p-pin')?.focus();return}
  const lg=ev.target.closest('[data-login]');if(lg){modoLogin=lg.dataset.login;render();return}
  const t=ev.target.closest('[data-v],[data-go],[data-open],[data-cli],[data-act]');if(!t)return;
  if(t.dataset.v){busca='';go(t.dataset.v);return}
@@ -530,7 +582,8 @@ document.addEventListener('click',ev=>{
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
- else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{sb.auth.signOut()});
+ else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{if(cloud)sb.auth.signOut();else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
+ else if(a==='borrarUsuario')confirmar('Borrar mi usuario',`Se borrará el usuario ${esc(user.nombre)} con todos sus clientes, préstamos y pagos de este celular. No se puede deshacer.`,'Borrar usuario',()=>{lsDel(dataKey(user.id));lsSet(UKEY,JSON.stringify(usuarios().filter(u=>u.id!==user.id)));lsDel(SKEY);user=null;db=vacio();toast('Usuario borrado')});
  else if(a==='subirLocal'){const lp=localPendiente();if(lp){const ids=t=>new Set(db[t].map(x=>x.id));for(const t of ['clientes','prestamos','pagos']){const h=ids(t);db[t].push(...(lp[t]||[]).filter(x=>!h.has(x.id)))}lsSet(KEY+'.subido',JSON.stringify(lp));lsDel(KEY);save();toast('Datos subidos a tu cuenta');render()}}
  else if(a==='ignorarLocal'){const raw=lsGet(KEY);if(raw)lsSet(KEY+'.ignorado',raw);lsDel(KEY);render()}
  else if(a==='borrarPago')confirmar('Borrar pago','¿Seguro que quieres borrar este pago?','Borrar',()=>{db.pagos=db.pagos.filter(p=>p.id!==id);toast('Pago borrado')});
@@ -547,7 +600,7 @@ document.addEventListener('click',ev=>{
   dlg.querySelector('#elegir').onclick=()=>$('#archivo').click();
  }
 });
-document.addEventListener('submit',ev=>{if(ev.target.id==='loginForm'){ev.preventDefault();enviarLogin(ev.target).catch(e=>{$('#l-msg').textContent='No hay conexión a internet.';ev.target.querySelector('button').disabled=false})}});
+document.addEventListener('submit',ev=>{if(ev.target.id==='perfilForm'){ev.preventDefault();crearPerfil(ev.target)}if(ev.target.id==='pinForm'){ev.preventDefault();entrarPerfil(ev.target)}if(ev.target.id==='loginForm'){ev.preventDefault();enviarLogin(ev.target).catch(e=>{$('#l-msg').textContent='No hay conexión a internet.';ev.target.querySelector('button').disabled=false})}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.classList?.contains('item'))ev.target.click()});
 document.addEventListener('input',ev=>{
  if(ev.target.id==='busca'){busca=ev.target.value;const pos=ev.target.selectionStart;render();const b=$('#busca');b.focus();b.setSelectionRange(pos,pos)}
@@ -558,6 +611,7 @@ document.addEventListener('change',ev=>{
  if(ev.target.id==='archivo'){const f=ev.target.files[0];if(f){if(dlg.open)dlg.close();f.text().then(restaurar)}ev.target.value=''}
 });
 
+if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
