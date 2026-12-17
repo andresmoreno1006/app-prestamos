@@ -106,7 +106,7 @@ let db=vacio();
 let storageOk=true;
 const CFG=window.APP_CONFIG||{};
 const cloud=!!(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase);
-let sb=null,user=null,cargando=false,pendiente=false,synced=null,syncQ=Promise.resolve();
+let saliendo=false,sb=null,user=null,cargando=false,pendiente=false,synced=null,syncQ=Promise.resolve();
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){storageOk=false;return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v);storageOk=true}catch(e){storageOk=false}};
 const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
@@ -151,6 +151,7 @@ async function cargarUsuario(u){
  const raw=lsGet(cacheKey());let cache=null;try{cache=raw&&JSON.parse(raw)}catch(e){}
  if(cache){db=Object.assign(vacio(),cache.db);synced=cache.synced;pendiente=cache.pendiente;cargando=false}
  render();
+ if(u.offline){cargando=false;render();return}
  try{
   if(cache&&cache.pendiente&&cache.synced){await (syncQ=syncQ.then(sync));if(pendiente)return}
   const [c,p,g,a]=await Promise.all([traer('clientes'),traer('prestamos'),traer('pagos'),sb.from('ajustes').select('moneda').maybeSingle()]);
@@ -162,14 +163,27 @@ async function cargarUsuario(u){
 }
 if(cloud){
  sb=supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
- sb.auth.onAuthStateChange((ev,session)=>{setTimeout(()=>{
+ const LAST='prestamos.nube.ultimo';
+ const hayRed=async()=>{if(!navigator.onLine)return false;try{await fetch(CFG.supabaseUrl+'/auth/v1/health',{headers:{apikey:CFG.supabaseKey},cache:'no-store'});return true}catch(e){return false}};
+ sb.auth.onAuthStateChange((ev,session)=>{setTimeout(async()=>{
   const u=session?.user||null;
   if(ev==='PASSWORD_RECOVERY')formNuevaClave();
-  if(u&&(!user||user.id!==u.id))cargarUsuario(u);
-  else if(!u&&user){lsDel(cacheKey());user=null;synced=null;db=vacio();view='inicio';render()}
-  else if(!u&&ev==='INITIAL_SESSION')render();
+  if(u){lsSet(LAST,JSON.stringify({id:u.id,email:u.email}));
+   if(!user||user.id!==u.id)cargarUsuario(u);
+   else{user=u;if(pendiente)save()}
+   return}
+  if(user&&!user.offline){if(saliendo){lsDel(cacheKey());lsDel(LAST);saliendo=false}user=null;synced=null;db=vacio();view='inicio';render();return}
+  if(ev==='INITIAL_SESSION'){
+   // Sin internet la sesión no se puede renovar: abrir con la copia guardada en el celular.
+   let last=null;try{last=JSON.parse(lsGet(LAST)||'null')}catch(e){}
+   if(last&&lsGet('prestamos.nube.'+last.id)&&!(await hayRed())){cargarUsuario({...last,offline:true});toast('Sin internet: usando los datos guardados en el celular');return}
+   render();
+  }
  },0)});
- addEventListener('online',()=>{if(pendiente)save()});
+ addEventListener('online',async()=>{
+  if(user?.offline){const {data}=await sb.auth.getSession();if(data.session){user=data.session.user;save();cargarUsuario(user)}else{toast('Vuelve a entrar para subir tus cambios');user=null;render()}}
+  else if(pendiente)save();
+ });
 }
 
 const $=s=>document.querySelector(s);
@@ -280,8 +294,9 @@ function formNuevaClave(){
   sb.auth.updateUser({password:fd.password}).then(({error})=>{if(error)toast('No se pudo cambiar: '+error.message);else{toast('Contraseña cambiada');dlg.close()}});return false});
 }
 function localPendiente(){
- if(!cloud||!user)return null;const raw=lsGet(KEY);if(!raw)return null;
- try{const d=JSON.parse(raw);return (d.prestamos?.length||d.clientes?.length)?d:null}catch(e){return null}
+ if(!cloud||!user||user.offline)return [];
+ const src=[{key:KEY,nombre:'sin usuario'},...usuarios().map(u=>({key:dataKey(u.id),nombre:'del usuario '+u.nombre}))];
+ return src.map(x=>{try{const d=JSON.parse(lsGet(x.key)||'null');return d&&(d.prestamos?.length||d.clientes?.length)?{...x,d}:null}catch(e){return null}}).filter(Boolean);
 }
 /* ---------- Usuarios locales (sin base de datos) ---------- */
 const UKEY='prestamos.usuarios',SKEY='prestamos.sesion',dataKey=id=>'prestamos.u.'+id;
@@ -352,7 +367,7 @@ function itemPrestamo(l,e,extra){
 }
 
 function vInicio(){
- const lp=localPendiente(),banner=lp?`<div class="aviso"><b>Tienes datos guardados en este celular sin cuenta</b> (${lp.clientes.length} clientes, ${lp.prestamos.length} préstamos).<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal">Subirlos a mi cuenta</button><button data-act="ignorarLocal">No, ignorarlos</button></div></div>`:'';
+ const banner=localPendiente().map(x=>`<div class="aviso"><b>Hay datos guardados en este celular ${esc(x.nombre)}</b> (${x.d.clientes.length} clientes, ${x.d.prestamos.length} préstamos). ¿Son tuyos?<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal" data-id="${esc(x.key)}">Subirlos a mi cuenta</button><button data-act="ignorarLocal" data-id="${esc(x.key)}">No son míos</button></div></div>`).join('');
  return banner+vInicio2()}
 function vInicio2(){
  if(!db.prestamos.length&&!db.clientes.length)return `<h1>Bienvenido</h1>
@@ -582,10 +597,10 @@ document.addEventListener('click',ev=>{
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
- else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{if(cloud)sb.auth.signOut();else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
+ else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{if(cloud){saliendo=true;sb.auth.signOut()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
  else if(a==='borrarUsuario')confirmar('Borrar mi usuario',`Se borrará el usuario ${esc(user.nombre)} con todos sus clientes, préstamos y pagos de este celular. No se puede deshacer.`,'Borrar usuario',()=>{lsDel(dataKey(user.id));lsSet(UKEY,JSON.stringify(usuarios().filter(u=>u.id!==user.id)));lsDel(SKEY);user=null;db=vacio();toast('Usuario borrado')});
- else if(a==='subirLocal'){const lp=localPendiente();if(lp){const ids=t=>new Set(db[t].map(x=>x.id));for(const t of ['clientes','prestamos','pagos']){const h=ids(t);db[t].push(...(lp[t]||[]).filter(x=>!h.has(x.id)))}lsSet(KEY+'.subido',JSON.stringify(lp));lsDel(KEY);save();toast('Datos subidos a tu cuenta');render()}}
- else if(a==='ignorarLocal'){const raw=lsGet(KEY);if(raw)lsSet(KEY+'.ignorado',raw);lsDel(KEY);render()}
+ else if(a==='subirLocal'){const lp=localPendiente().find(x=>x.key===id);if(lp){const ids=t=>new Set(db[t].map(x=>x.id));for(const t of ['clientes','prestamos','pagos']){const h=ids(t);db[t].push(...(lp.d[t]||[]).filter(x=>!h.has(x.id)))}lsSet(id+'.subido',JSON.stringify(lp.d));lsDel(id);save();toast('Datos subidos a tu cuenta');render()}}
+ else if(a==='ignorarLocal'){const raw=lsGet(id);if(raw)lsSet(id+'.ignorado',raw);lsDel(id);render()}
  else if(a==='borrarPago')confirmar('Borrar pago','¿Seguro que quieres borrar este pago?','Borrar',()=>{db.pagos=db.pagos.filter(p=>p.id!==id);toast('Pago borrado')});
  else if(a==='borrarPrestamo')confirmar('Borrar préstamo','Se borrará el préstamo con todos sus pagos. No se puede deshacer.','Borrar',()=>{db.pagos=db.pagos.filter(p=>p.prestamo!==id);db.prestamos=db.prestamos.filter(l=>l.id!==id);view='prestamos';toast('Préstamo borrado')});
  else if(a==='borrarCliente'){const n=db.prestamos.filter(l=>l.cliente===id).length;
