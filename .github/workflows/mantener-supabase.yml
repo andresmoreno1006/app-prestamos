@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   ping:
@@ -27,3 +27,16 @@ jobs:
           CODE=$(curl -s -o /dev/null -w "%{http_code}" "$URL/rest/v1/clientes?select=id&limit=1" -H "apikey: $KEY")
           echo "Respuesta de Supabase: $CODE"
           [ "$CODE" -lt 500 ]
+      # GitHub apaga las tareas programadas si el repositorio pasa 60 días sin cambios.
+      # Una vez al mes se guarda la fecha en un archivo para que siga activo.
+      - name: Mantener activo el repositorio
+        run: |
+          MES=$(date -u +%Y-%m)
+          if [ "$(cat .github/ultimo-mes.txt 2>/dev/null)" != "$MES" ]; then
+            echo "$MES" > .github/ultimo-mes.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/ultimo-mes.txt
+            git commit -m "Mantener activas las tareas programadas ($MES)"
+            git push
+          fi
