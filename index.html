@@ -245,8 +245,13 @@ function estado(l){
   if(r.falta>0&&!proxima&&r.fecha>=hoy)proxima=r;
  }
  const saldo=rnd(Math.max(0,total-pagado));
+ const resto=rows.map(r=>({i:r.interes,c:r.capital})),aplic={};let acum=0;
+ for(const p of pagos){let m=+p.monto;const a=[];
+  for(let k=0;k<rows.length&&m>0.0001;k++){const ti=Math.min(m,resto[k].i);resto[k].i=rnd(resto[k].i-ti);m=rnd(m-ti);const tc=Math.min(m,resto[k].c);resto[k].c=rnd(resto[k].c-tc);m=rnd(m-tc);
+   if(ti>0||tc>0)a.push({n:rows[k].n,fecha:rows[k].fecha,interes:rnd(ti),capital:rnd(tc),completa:resto[k].i<=0&&resto[k].c<=0})}
+  acum=rnd(acum+ +p.monto);aplic[p.id]={cuotas:a,sobra:m,saldoDespues:rnd(Math.max(0,total-acum))}}
  const cliente=db.clientes.find(c=>c.id===l.cliente);
- return{rows,pagos,pagado,total,saldo,atraso,vencidas,primeraVencida,proxima,cliente,
+ return{rows,pagos,aplic,pagado,total,saldo,atraso,vencidas,primeraVencida,proxima,cliente,
   dias:primeraVencida?daysBetween(primeraVencida.fecha,hoy):0,
   estadoGeneral:saldo<=0?'pagado':vencidas?'atrasado':'al día',
   hoy:rows.filter(r=>r.fecha===hoy&&r.falta>0).reduce((a,r)=>a+r.falta,0)};
@@ -441,10 +446,10 @@ function vPrestamo(){
  </div>
  <div class="bar"><i style="width:${pct}%"></i></div>
  <p class="note">${Math.round(pct)}% de ${money(e.total)} · ${e.proxima?`Próxima cuota ${fdate(e.proxima.fecha)}: ${money(e.proxima.falta)}`:e.saldo>0?'Todas las cuotas ya vencieron':'Préstamo terminado'}${e.atraso?` · ${e.vencidas} cuota${e.vencidas===1?'':'s'} vencida${e.vencidas===1?'':'s'}, la más vieja hace ${e.dias} días`:''}</p>
- <div class="row" style="margin-top:14px">${e.saldo>0?`<button class="pri" data-act="pago" data-id="${esc(l.id)}">Registrar pago</button>`:''}<button data-act="editarPrestamo" data-id="${esc(l.id)}">Editar préstamo</button>${e.cliente?`<button data-cli="${esc(e.cliente.id)}">Ver cliente</button>`:''}</div>
+ <div class="row" style="margin-top:14px">${e.saldo>0?`<button class="pri" data-act="pago" data-id="${esc(l.id)}">Registrar abono</button>`:''}<button data-act="editarPrestamo" data-id="${esc(l.id)}">Editar préstamo</button>${e.cliente?`<button data-cli="${esc(e.cliente.id)}">Ver cliente</button>`:''}</div>
  ${l.notas?`<p>${esc(l.notas)}</p>`:''}
- <h2>Pagos</h2>
- ${e.pagos.length?`<div class="list">${e.pagos.slice().reverse().map(p=>`<div class="item" style="cursor:default"><div class="sp"><div class="t">${money(p.monto)}</div><div class="s">${fdate(p.fecha)}${p.nota?' · '+esc(p.nota):''}</div></div><button class="link danger" data-act="borrarPago" data-id="${esc(p.id)}">Borrar</button></div>`).join('')}</div>`:'<div class="empty">Todavía no hay pagos.</div>'}
+ <h2>Abonos</h2><p class="note" style="margin-top:-6px">Toca un abono para ver el detalle, modificarlo o borrarlo.</p>
+ ${e.pagos.length?`<div class="list">${e.pagos.slice().reverse().map(p=>{const ap=e.aplic[p.id];return `<div class="item" tabindex="0" data-act="verPago" data-id="${esc(p.id)}"><div class="sp"><div class="t">${money(p.monto)}</div><div class="s">${fdate(p.fecha)} · ${ap.cuotas.length?(ap.cuotas.length>1?`cuotas ${ap.cuotas[0].n} a ${ap.cuotas.at(-1).n}`:`cuota ${ap.cuotas[0].n}`):''}${p.nota?' · '+esc(p.nota):''}</div></div><div class="amt"><span class="note">Saldo después</span><div>${money(ap.saldoDespues)}</div></div></div>`}).join('')}</div>`:'<div class="empty">Todavía no hay pagos.</div>'}
  <h2>Plan de cuotas</h2>
  <table><thead><tr><th>#</th><th>Fecha</th><th class="n">Cuota</th><th class="n hm">Capital</th><th class="n hm">Interés</th><th class="n hm">Abonado</th><th>Estado</th></tr></thead><tbody>
  ${e.rows.map(r=>`<tr class="${r.estado==='vencida'?'late':''}"><td>${r.n}</td><td>${fdate(r.fecha)}</td><td class="n">${money(r.total)}</td><td class="n hm">${money(r.capital)}</td><td class="n hm">${money(r.interes)}</td><td class="n hm">${money(r.pagado)}</td><td>${{pagada:'<span class="tag ok">Pagada</span>',vencida:'<span class="tag late">Vencida</span>',hoy:'<span class="tag part">Vence hoy</span>',parcial:'<span class="tag part">Abonada</span>',pendiente:'<span class="tag">Pendiente</span>'}[r.estado]}</td></tr>`).join('')}
@@ -543,19 +548,41 @@ function formPrestamo(l,clienteId){
  };
 }
 
-function formPago(l){
- const e=estado(l),sug=e.atraso>0?e.atraso+(e.hoy||0):(e.proxima?e.proxima.falta:e.saldo);
- abrir(`<h2>Registrar pago</h2><p class="note">${nombre(e.cliente)} · saldo ${money(e.saldo)}${e.atraso?` · atrasado ${money(e.atraso)}`:''}</p>
- <div class="grid2"><div><label for="f-monto">Monto recibido</label><input id="f-monto" name="monto" type="number" inputmode="decimal" min="0" step="any" value="${rnd(Math.min(sug,e.saldo))}"></div>
- <div><label for="f-fecha">Fecha</label><input id="f-fecha" name="fecha" type="date" value="${today()}"></div></div>
- <div class="row" style="margin-top:10px">${[['Cuota',e.proxima?.falta||e.rows.find(r=>r.falta>0)?.falta],['Lo atrasado',e.atraso],['Todo el saldo',e.saldo]].filter(([,v])=>v>0).map(([t,v])=>`<button type="button" class="link" data-monto="${rnd(Math.min(v,e.saldo))}">${t}: ${money(Math.min(v,e.saldo))}</button>`).join('')}</div>
- <label for="f-nota">Nota (opcional)</label><input id="f-nota" name="nota" placeholder="Ej.: pagó en efectivo">
+function formPago(l,pago){
+ const e=estado(l),edit=!!pago,saldoMax=rnd(e.saldo+(edit?+pago.monto:0));
+ const cuota=e.rows.find(r=>r.falta>0)?.falta;
+ abrir(`<h2>${edit?'Modificar abono':'Registrar abono'}</h2><p class="note">${nombre(e.cliente)} · saldo ${money(e.saldo)}${e.atraso?` · atrasado ${money(e.atraso)}`:''}</p>
+ <div class="grid2"><div><label for="f-monto">Monto recibido</label><input id="f-monto" name="monto" type="number" inputmode="numeric" min="0" step="any" value="${edit?esc(pago.monto):''}" placeholder="Escribe el monto"></div>
+ <div><label for="f-fecha">Fecha</label><input id="f-fecha" name="fecha" type="date" value="${edit?esc(pago.fecha):today()}"></div></div>
+ <p class="note" id="montoTxt" style="margin:6px 0 0"></p>
+ ${edit?'':`<div class="row" style="margin-top:4px">${[['Una cuota',cuota],['Lo atrasado',e.atraso],['Todo el saldo',e.saldo]].filter(([,v])=>v>0).map(([t,v])=>`<button type="button" class="link" data-monto="${rnd(Math.min(v,e.saldo))}">${t}: ${money(Math.min(v,e.saldo))}</button>`).join('')}</div>`}
+ <label for="f-nota">Nota (opcional)</label><input id="f-nota" name="nota" placeholder="Ej.: pagó en efectivo" value="${edit?esc(pago.nota):''}">
  <p class="note" id="err" style="color:var(--red)"></p>
- <div class="act"><button value="cancel">Cancelar</button><button class="pri" value="ok">Guardar pago</button></div>`,
+ <div class="act"><button value="cancel">Cancelar</button><button class="pri" value="ok">${edit?'Guardar cambios':'Guardar abono'}</button></div>`,
  fd=>{const m=+fd.monto;if(!(m>0)){dlg.querySelector('#err').textContent='Escribe el monto.';return false}
-  if(m>e.saldo+0.001){dlg.querySelector('#err').textContent=`El pago es mayor que el saldo (${money(e.saldo)}).`;return false}
-  db.pagos.push({id:uid(),prestamo:l.id,monto:rnd(m),fecha:fd.fecha||today(),nota:fd.nota,creado:new Date().toISOString()});save();toast('Pago registrado');render()});
- for(const b of dlg.querySelectorAll('[data-monto]'))b.onclick=()=>{dlg.querySelector('#f-monto').value=b.dataset.monto};
+  if(m>saldoMax+0.001){dlg.querySelector('#err').textContent=`El abono es mayor que el saldo (${money(saldoMax)}).`;return false}
+  if(edit)Object.assign(db.pagos.find(x=>x.id===pago.id),{monto:rnd(m),fecha:fd.fecha||pago.fecha,nota:fd.nota});
+  else db.pagos.push({id:uid(),prestamo:l.id,monto:rnd(m),fecha:fd.fecha||today(),nota:fd.nota,creado:new Date().toISOString()});
+  save();toast(edit?'Abono modificado':'Abono registrado');render()},
+ f=>{const v=+f.monto.value;f.querySelector('#montoTxt').textContent=v>0?'Vas a registrar '+money(v):''});
+ for(const b of dlg.querySelectorAll('[data-monto]'))b.onclick=()=>{const i=dlg.querySelector('#f-monto');i.value=b.dataset.monto;i.dispatchEvent(new Event('input',{bubbles:true}))};
+}
+function verPago(id){
+ const p=db.pagos.find(x=>x.id===id);if(!p)return;const l=db.prestamos.find(x=>x.id===p.prestamo),e=estado(l),ap=e.aplic[id];
+ const ti=ap.cuotas.reduce((a,c)=>a+c.interes,0),tc=ap.cuotas.reduce((a,c)=>a+c.capital,0);
+ abrir(`<h2>Detalle del abono</h2><p class="note">${nombre(e.cliente)}</p>
+ <div class="kpis" style="margin-top:8px"><div class="kpi"><span>Monto</span><div class="big">${money(p.monto)}</div></div><div class="kpi"><span>Fecha</span><div class="big" style="font-size:20px">${fdate(p.fecha)}</div></div></div>
+ <table><tbody>
+ <tr><td>A intereses</td><td class="n">${money(ti)}</td></tr><tr><td>A capital</td><td class="n">${money(tc)}</td></tr>
+ <tr><td>Saldo después de este abono</td><td class="n"><b>${money(ap.saldoDespues)}</b></td></tr>
+ ${p.nota?`<tr><td>Nota</td><td class="n">${esc(p.nota)}</td></tr>`:''}
+ ${p.creado?`<tr><td>Registrado</td><td class="n">${new Date(p.creado).toLocaleString('es-CO',{dateStyle:'medium',timeStyle:'short'})}</td></tr>`:''}
+ </tbody></table>
+ <h3 style="margin:18px 0 6px;font-size:16px">Cuotas que cubre</h3>
+ ${ap.cuotas.length?`<div class="scroll"><table><thead><tr><th>Cuota</th><th class="n">Interés</th><th class="n">Capital</th><th></th></tr></thead><tbody>${ap.cuotas.map(c=>`<tr><td style="white-space:nowrap">#${c.n} · ${parse(c.fecha).toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'2-digit'})}</td><td class="n">${money(c.interes)}</td><td class="n">${money(c.capital)}</td><td>${c.completa?'<span class="tag ok">Pagada</span>':'<span class="tag part">Parcial</span>'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="note">Este abono no cubre ninguna cuota.</p>'}
+ <div class="act" style="justify-content:space-between"><button type="button" class="danger" id="bp">Borrar</button><div class="row"><button value="cancel">Cerrar</button><button type="button" class="pri" id="ep">Modificar</button></div></div>`,()=>{});
+ dlg.querySelector('#ep').onclick=()=>{dlg.close();formPago(l,p)};
+ dlg.querySelector('#bp').onclick=()=>{dlg.close();confirmar('Borrar abono',`¿Seguro que quieres borrar el abono de ${money(p.monto)} del ${fdate(p.fecha)}?`,'Borrar',()=>{db.pagos=db.pagos.filter(x=>x.id!==id);toast('Abono borrado')})};
 }
 
 /* ---------- Respaldo ---------- */
@@ -595,6 +622,7 @@ document.addEventListener('click',ev=>{
  else if(a==='nuevoCliente')formCliente();
  else if(a==='editarCliente')formCliente(db.clientes.find(c=>c.id===id));
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
+ else if(a==='verPago')verPago(id);
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
  else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{if(cloud){saliendo=true;sb.auth.signOut()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
