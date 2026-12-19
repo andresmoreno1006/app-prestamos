@@ -94,6 +94,8 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 dialog::backdrop{background:rgba(10,20,22,.55)}
 dialog form{padding:20px}dialog h2{margin:0 0 4px}
 dialog .act{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.demo-bar{position:sticky;top:0;z-index:4;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#4B5563;color:#fff;border-radius:16px;padding:12px 14px;margin:0 0 16px;box-shadow:var(--shadow)}
+.demo-bar b{display:block}.demo-bar span{font-size:14px;color:#E5E7EB}.demo-bar button{background:#fff;color:#0F172A;border-color:#fff}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#0F172A;color:#fff;border:1px solid #4B5563;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.on{opacity:1}
 body.fuera #topnav,body.fuera .tabs{display:none!important}
@@ -121,7 +123,7 @@ body.fuera #topnav,body.fuera .tabs{display:none!important}
 {
 const KEY='prestamos.v1';
 const vacio=()=>({clientes:[],prestamos:[],pagos:[],ajustes:{moneda:'COP'}});
-let db=vacio();
+let db=vacio(),demo=false,realDb=null;
 let storageOk=true;
 const CFG=window.APP_CONFIG||{};
 const cloud=!!(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase);
@@ -136,9 +138,10 @@ const CAMPOS={clientes:['id','nombre','telefono','documento','direccion','notas'
  pagos:['id','prestamo','monto','fecha','nota']};
 const NUM={prestamos:['capital','tasa','cuotas'],pagos:['monto']};
 const limpiar=(t,r)=>{const o={};for(const c of CAMPOS[t])o[c]=r[c]??null;for(const c of NUM[t]||[])o[c]=Number(o[c]);if(t==='prestamos')o.sinDomingo=!!o.sinDomingo;return o};
-const foto=()=>{const s={};for(const t in CAMPOS){s[t]={};for(const r of db[t]){const o=limpiar(t,r);s[t][o.id]=JSON.stringify(o)}}s.moneda=db.ajustes.moneda;return s};
+const datosReales=()=>demo?realDb:db;
+const foto=(src=datosReales())=>{const s={};for(const t in CAMPOS){s[t]={};for(const r of src[t]){const o=limpiar(t,r);s[t][o.id]=JSON.stringify(o)}}s.moneda=src.ajustes.moneda;return s};
 const cacheKey=()=>'prestamos.nube.'+user.id;
-const guardarCache=()=>lsSet(cacheKey(),JSON.stringify({db,synced,pendiente}));
+const guardarCache=()=>lsSet(cacheKey(),JSON.stringify({db:datosReales(),synced,pendiente}));
 async function sync(){
  if(!user||!synced)return;
  const s=foto();
@@ -157,6 +160,7 @@ async function sync(){
  guardarCache();
 }
 const save=()=>{
+ if(demo)return;
  if(!cloud){if(user)lsSet(dataKey(user.id),JSON.stringify(db));return}
  if(!user)return;
  guardarCache();syncQ=syncQ.then(sync);
@@ -166,6 +170,7 @@ async function traer(t){
  return out;
 }
 async function cargarUsuario(u){
+ salirDemo();
  user=u;cargando=true;
  const raw=lsGet(cacheKey());let cache=null;try{cache=raw&&JSON.parse(raw)}catch(e){}
  if(cache){db=Object.assign(vacio(),cache.db);synced=cache.synced;pendiente=cache.pendiente;cargando=false}
@@ -175,8 +180,9 @@ async function cargarUsuario(u){
   if(cache&&cache.pendiente&&cache.synced){await (syncQ=syncQ.then(sync));if(pendiente)return}
   const [c,p,g,a]=await Promise.all([traer('clientes'),traer('prestamos'),traer('pagos'),sb.from('ajustes').select('moneda').maybeSingle()]);
   if(user!==u)return;
-  db={clientes:c.map(r=>limpiar('clientes',r)),prestamos:p.map(r=>limpiar('prestamos',r)),pagos:g.map(r=>limpiar('pagos',r)),ajustes:{moneda:a.data?.moneda||'COP'}};
-  synced=foto();pendiente=false;guardarCache();
+  const nuevo={clientes:c.map(r=>limpiar('clientes',r)),prestamos:p.map(r=>limpiar('prestamos',r)),pagos:g.map(r=>limpiar('pagos',r)),ajustes:{moneda:a.data?.moneda||'COP'}};
+  if(demo)realDb=nuevo;else db=nuevo;
+  synced=foto(nuevo);pendiente=false;guardarCache();
  }catch(e){console.error(e);if(!cache)toast('No se pudieron cargar tus datos. Revisa tu internet.')}
  cargando=false;render();
 }
@@ -191,7 +197,7 @@ if(cloud){
    if(!user||user.id!==u.id)cargarUsuario(u);
    else{user=u;if(pendiente)save()}
    return}
-  if(user&&!user.offline){if(saliendo){lsDel(cacheKey());lsDel(LAST);saliendo=false}user=null;synced=null;db=vacio();view='inicio';render();return}
+  if(user&&!user.offline){salirDemo();if(saliendo){lsDel(cacheKey());lsDel(LAST);saliendo=false}user=null;synced=null;db=vacio();view='inicio';render();return}
   if(ev==='INITIAL_SESSION'){
    // Sin internet la sesión no se puede renovar: abrir con la copia guardada en el celular.
    let last=null;try{last=JSON.parse(lsGet(LAST)||'null')}catch(e){}
@@ -382,7 +388,8 @@ function render(){
  const fuera=!user;document.body.classList.toggle('fuera',fuera);
  if(fuera){$('#app').innerHTML=cloud?vLogin():vPerfiles();return}
  if(cloud&&cargando&&!db.prestamos.length&&!db.clientes.length){$('#app').innerHTML='<p class="note">Cargando tus datos…</p>';return}
- $('#app').innerHTML=({inicio:vInicio,prestamos:vPrestamos,clientes:vClientes,ajustes:vAjustes,prestamo:vPrestamo,cliente:vCliente}[view]||vInicio)();
+ const dm=demo?'<div class="demo-bar"><div><b>Modo ejemplo</b><span>Son datos de práctica: nada de lo que hagas aquí se guarda.</span></div><button data-act="salirDemo">Volver a mis datos</button></div>':'';
+ $('#app').innerHTML=dm+({inicio:vInicio,prestamos:vPrestamos,clientes:vClientes,ajustes:vAjustes,prestamo:vPrestamo,cliente:vCliente}[view]||vInicio)();
 }
 
 const miNombre=()=>user?(cloud?(user.user_metadata?.nombre||''):user.nombre):'';
@@ -494,6 +501,7 @@ function vAjustes(){
  <input type="file" id="archivo" accept="application/json,.json" hidden>
  <h2>Instalar en el celular</h2>
  <p><b>iPhone:</b> abre la app en Safari, toca Compartir y luego “Agregar a pantalla de inicio”.<br><b>Android:</b> abre la app en Chrome, toca el menú ⋮ y luego “Instalar app” o “Agregar a pantalla principal”.</p>
+ <h2>Aprender a usar la app</h2><p>Abre un modo de práctica con clientes y préstamos de ejemplo. Nada de lo que hagas ahí se guarda ni toca tus datos.</p><button data-act="ejemplo">Ver con datos de ejemplo</button>
  <h2>Borrar todo</h2>
  <p class="note">${db.clientes.length} clientes · ${db.prestamos.length} préstamos · ${db.pagos.length} pagos</p>
  <button class="danger" data-act="borrarTodo">Borrar todos los datos</button>`;
@@ -618,7 +626,9 @@ function restaurar(txt){
  }catch(e){toast('Ese archivo no es una copia válida')}
 }
 
+function salirDemo(){if(!demo)return;demo=false;db=realDb;realDb=null;document.body.classList.remove('demo')}
 function ejemplo(){
+ if(demo)return;realDb=db;db={...vacio(),ajustes:{...realDb.ajustes}};demo=true;document.body.classList.add('demo');view='inicio';
  const d=new Date(),off=n=>{const x=new Date(d);x.setDate(x.getDate()-n);return ymd(x)};
  const cs=[['Ana Rodríguez','300 555 0101','Tienda La Esquina'],['Carlos Gómez','310 555 0102','Taxista'],['Luz Marina Pérez','320 555 0103',''],['Jorge Ramírez','315 555 0104','Ferretería']].map(([n,t,no])=>({id:uid(),nombre:n,telefono:t,notas:no}));
  db.clientes.push(...cs);
@@ -630,7 +640,7 @@ function ejemplo(){
  ];
  for(const x of ls){const id=uid();db.prestamos.push({id,cliente:x.cliente,capital:x.capital,tasa:x.tasa,modo:x.modo,frecuencia:x.frecuencia,cuotas:x.cuotas,inicio:x.inicio,sinDomingo:!!x.sinDomingo,notas:'',ejemplo:true});
   for(const [o,m] of x.pag)db.pagos.push({id:uid(),prestamo:id,monto:m,fecha:off(o),nota:''})}
- save();toast('Datos de ejemplo cargados; bórralos en Ajustes cuando quieras');render();
+ toast('Modo ejemplo: puedes probar todo, nada se guarda');render();window.scrollTo(0,0);
 }
 
 /* ---------- Eventos ---------- */
@@ -652,7 +662,8 @@ document.addEventListener('click',ev=>{
   sb.auth.updateUser({data:{nombre:n}}).then(({data,error})=>{if(error){toast('No se pudo guardar. Revisa tu internet.');return}user=data.user;toast('Nombre guardado');render()})});
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
- else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{if(cloud){saliendo=true;sb.auth.signOut()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
+ else if(a==='salirDemo'){salirDemo();view='inicio';render();toast('De vuelta a tus datos')}
+ else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{salirDemo();if(cloud){saliendo=true;sb.auth.signOut()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
  else if(a==='borrarUsuario')confirmar('Borrar mi usuario',`Se borrará el usuario ${esc(user.nombre)} con todos sus clientes, préstamos y pagos de este celular. No se puede deshacer.`,'Borrar usuario',()=>{lsDel(dataKey(user.id));lsSet(UKEY,JSON.stringify(usuarios().filter(u=>u.id!==user.id)));lsDel(SKEY);user=null;db=vacio();toast('Usuario borrado')});
  else if(a==='subirLocal'){const lp=localPendiente().find(x=>x.key===id);if(lp){const ids=t=>new Set(db[t].map(x=>x.id));for(const t of ['clientes','prestamos','pagos']){const h=ids(t);db[t].push(...(lp.d[t]||[]).filter(x=>!h.has(x.id)))}lsSet(id+'.subido',JSON.stringify(lp.d));lsDel(id);save();toast('Datos subidos a tu cuenta');render()}}
  else if(a==='ignorarLocal'){const raw=lsGet(id);if(raw)lsSet(id+'.ignorado',raw);lsDel(id);render()}
@@ -684,7 +695,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='11';
+const APP_VERSION='12';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
