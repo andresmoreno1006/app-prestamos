@@ -284,6 +284,7 @@ function vLogin(){
  return `<div class="card" style="max-width:440px;margin:4vh auto 0">
  <h1>${t[0]}</h1><p class="note">${t[1]}</p>
  <form id="loginForm" novalidate>
+ ${modoLogin==='crear'?'<label for="l-nombre">Tu nombre</label><input id="l-nombre" name="nombre" autocomplete="name" required>':''}
  <label for="l-email">Correo</label><input id="l-email" name="email" type="email" autocomplete="username email" inputmode="email" required>
  ${modoLogin!=='olvido'?`<label for="l-pass">Contraseña</label><input id="l-pass" name="password" type="password" autocomplete="${modoLogin==='crear'?'new-password':'current-password'}" minlength="6" required>`:''}
  <p class="note" id="l-msg" role="status"></p>
@@ -298,12 +299,13 @@ async function enviarLogin(f){
  const fd=Object.fromEntries(new FormData(f)),msg=$('#l-msg'),btn=f.querySelector('button');
  const email=(fd.email||'').trim();
  if(!email.includes('@')){msg.textContent='Escribe tu correo.';return}
+ if(modoLogin==='crear'&&!(fd.nombre||'').trim()){msg.textContent='Escribe tu nombre.';return}
  if(modoLogin!=='olvido'&&(fd.password||'').length<6){msg.textContent='La contraseña debe tener al menos 6 caracteres.';return}
  btn.disabled=true;msg.textContent='Un momento…';
  const url=location.origin+location.pathname;
  let r;
  if(modoLogin==='entrar')r=await sb.auth.signInWithPassword({email,password:fd.password});
- else if(modoLogin==='crear')r=await sb.auth.signUp({email,password:fd.password,options:{emailRedirectTo:url}});
+ else if(modoLogin==='crear')r=await sb.auth.signUp({email,password:fd.password,options:{emailRedirectTo:url,data:{nombre:(fd.nombre||'').trim()}}});
  else r=await sb.auth.resetPasswordForEmail(email,{redirectTo:url});
  btn.disabled=false;
  if(r.error){const m=r.error.message||'';msg.textContent=/invalid login/i.test(m)?'Correo o contraseña incorrectos.':/not confirmed/i.test(m)?'Primero confirma tu correo con el enlace que te enviamos.':/already registered/i.test(m)?'Ese correo ya tiene cuenta. Toca "Ya tengo cuenta".':/fetch|network/i.test(m)?'No hay conexión a internet.':'No se pudo: '+m;return}
@@ -382,6 +384,9 @@ function render(){
  $('#app').innerHTML=({inicio:vInicio,prestamos:vPrestamos,clientes:vClientes,ajustes:vAjustes,prestamo:vPrestamo,cliente:vCliente}[view]||vInicio)();
 }
 
+const miNombre=()=>user?(cloud?(user.user_metadata?.nombre||''):user.nombre):'';
+const saludo=()=>{const n=miNombre().split(/\s+/)[0];return n?`Bienvenido, ${esc(n)}`:'Bienvenido'};
+const pedirNombre=()=>cloud&&user&&!user.offline&&!miNombre()?'<button class="link" data-act="miNombre">Agregar tu nombre</button>':'';
 const avatar=n=>`<span class="av" aria-hidden="true">${esc((n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</span>`;
 function itemPrestamo(l,e,extra){
  const pct=e.total?Math.round(e.pagado/e.total*100):0;
@@ -394,7 +399,7 @@ function vInicio(){
  const banner=localPendiente().map(x=>`<div class="aviso"><b>Hay datos guardados en este celular ${esc(x.nombre)}</b> (${x.d.clientes.length} clientes, ${x.d.prestamos.length} préstamos). ¿Son tuyos?<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal" data-id="${esc(x.key)}">Subirlos a mi cuenta</button><button data-act="ignorarLocal" data-id="${esc(x.key)}">No son míos</button></div></div>`).join('');
  return banner+vInicio2()}
 function vInicio2(){
- if(!db.prestamos.length&&!db.clientes.length)return `<h1>Bienvenido</h1>
+ if(!db.prestamos.length&&!db.clientes.length)return `<h1>${saludo()}</h1>${pedirNombre()}
  <p>Aquí llevas tus préstamos: clientes, cuotas, pagos y atrasos. Empieza creando tu primer préstamo.</p>
  <div class="row"><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button><button data-act="ejemplo">Ver con datos de ejemplo</button></div>
  ${storageOk?'':'<p class="note">Este navegador no permite guardar datos; lo que anotes se perderá al cerrar.</p>'}`;
@@ -404,7 +409,7 @@ function vInicio2(){
  const hoyL=act.filter(([,e])=>e.hoy>0);
  const cobrado=db.pagos.reduce((a,p)=>a+ +p.monto,0);
  const capCalle=sum((e,l)=>Math.max(0,+l.capital-e.pagado*(+l.capital/e.total||0)));
- return `<div class="row"><div class="sp"><h1>Resumen</h1><p class="sub">${new Date().toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button></div>
+ return `<div class="row"><div class="sp"><h1>${saludo()}</h1><p class="sub">Tu resumen de hoy, ${new Date().toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'})}</p>${pedirNombre()}</div><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button></div>
  <div class="kpis">
   <div class="kpi"><span>Por cobrar</span><div class="big">${money(sum(e=>e.saldo))}</div></div>
   <div class="kpi alert"><span>Atrasado</span><div class="big">${money(sum(e=>e.atraso))}</div></div>
@@ -480,7 +485,7 @@ function vAjustes(){
  const monedas=[['COP','Peso colombiano'],['MXN','Peso mexicano'],['USD','Dólar'],['EUR','Euro'],['PEN','Sol peruano'],['CLP','Peso chileno'],['ARS','Peso argentino'],['GTQ','Quetzal'],['DOP','Peso dominicano'],['BOB','Boliviano']];
  return `<h1>Ajustes</h1>
  ${!cloud&&user?`<h2>Tu usuario</h2><p>Estás como <b>${esc(user.nombre)}</b>. Tus datos se guardan en este celular, separados de los otros usuarios.</p><div class="row"><button data-act="salir">Cerrar sesión</button><button class="danger" data-act="borrarUsuario">Borrar mi usuario</button></div>`:''}
- ${cloud&&user?`<h2>Tu cuenta</h2><p>Entraste como <b>${esc(user.email)}</b>. Tus datos se guardan en la nube y los ves desde cualquier celular o computador con esta cuenta.${pendiente?' <span class="tag part">Hay cambios sin subir</span>':''}</p><button data-act="salir">Cerrar sesión</button>`:''}
+ ${cloud&&user?`<h2>Tu cuenta</h2><p>${miNombre()?`Hola, <b>${esc(miNombre())}</b>. `:''}Entraste como <b>${esc(user.email)}</b>. Tus datos se guardan en la nube y los ves desde cualquier celular o computador con esta cuenta.${pendiente?' <span class="tag part">Hay cambios sin subir</span>':''}</p><div class="row"><button data-act="miNombre">${miNombre()?'Cambiar mi nombre':'Agregar mi nombre'}</button><button data-act="salir">Cerrar sesión</button></div>`:''}
  <label for="moneda">Moneda</label><select id="moneda">${monedas.map(([c,n])=>`<option value="${c}" ${db.ajustes.moneda===c?'selected':''}>${n} (${c})</option>`).join('')}</select>
  <h2>Copia de seguridad</h2>
  <p>${cloud?'Además de la nube, puedes descargar una copia de tus datos.':'Tus datos se guardan solo en este navegador.'} Haz una copia de vez en cuando y guárdala en tu correo o en la nube; así no pierdes nada si cambias de celular o borras el navegador.</p>
@@ -642,6 +647,8 @@ document.addEventListener('click',ev=>{
  else if(a==='editarCliente')formCliente(db.clientes.find(c=>c.id===id));
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
  else if(a==='verPago')verPago(id);
+ else if(a==='miNombre')abrir(`<h2>Tu nombre</h2><label for="m-n">¿Cómo te llamas?</label><input id="m-n" name="nombre" autocomplete="name" value="${esc(miNombre())}"><p class="note" id="err" style="color:var(--red)"></p><div class="act"><button value="cancel">Cancelar</button><button class="pri" value="ok">Guardar</button></div>`,fd=>{const n=(fd.nombre||'').trim();if(!n){dlg.querySelector('#err').textContent='Escribe tu nombre.';return false}
+  sb.auth.updateUser({data:{nombre:n}}).then(({data,error})=>{if(error){toast('No se pudo guardar. Revisa tu internet.');return}user=data.user;toast('Nombre guardado');render()})});
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
  else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{if(cloud){saliendo=true;sb.auth.signOut()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
@@ -676,7 +683,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='9';
+const APP_VERSION='10';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
