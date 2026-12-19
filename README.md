@@ -15,3 +15,9 @@ Con Supabase cada persona se registra con correo y contraseña y ve solo sus dat
 3. Poner la Project URL y la clave anon/publishable en `config.js`.
 
 Si `config.js` está vacío, la app guarda todo solo en el navegador.
+
+## Publicar una versión nueva
+
+Para que los celulares se actualicen solos, sube el mismo número en tres lugares:
+`APP_VERSION` en `index.html`, `version.json` y `CACHE` en `sw.js`.
+La app revisa `version.json` al abrirse, al volver a primer plano y cada 30 minutos, y se recarga sola si hay una versión nueva.
