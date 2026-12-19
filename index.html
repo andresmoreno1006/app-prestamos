@@ -52,8 +52,9 @@ main{max-width:1000px;margin:auto;padding:20px 16px}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin:18px 0 10px}
 .kpi{background:var(--bg);padding:14px 16px}
 .kpi:first-child{background:linear-gradient(135deg,#0F172A 0%,#1e293b 60%,#4B5563 140%);color:#fff;grid-column:1/-1;padding:20px}
-.kpis:has(.kpi:nth-child(4)) .kpi:last-child{grid-column:1/-1}
-@media(min-width:600px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis:has(.kpi:nth-child(4)) .kpi:last-child{grid-column:auto}}
+.kpis:has(.kpi:nth-child(4)):not(:has(.kpi:nth-child(5))) .kpi:last-child{grid-column:1/-1}
+@media(min-width:600px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis:has(.kpi:nth-child(4)) .kpi:last-child{grid-column:auto}.kpis:has(.kpi:nth-child(5)){grid-template-columns:repeat(4,minmax(0,1fr))}}
+.kpi small{display:block;font-size:13px;margin-top:2px}
 .kpi:first-child .big{font-size:clamp(32px,8vw,44px)}.kpi:first-child span{color:#9CA3AF}
 .kpis,.list{box-shadow:var(--shadow)}
 .kpi span{display:block;color:var(--mute);font-size:13px}
@@ -412,11 +413,11 @@ function vInicio2(){
  return `<div class="row"><div class="sp"><h1>${saludo()}</h1><p class="sub">Tu resumen de hoy, ${new Date().toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'})}</p>${pedirNombre()}</div><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button></div>
  <div class="kpis">
   <div class="kpi"><span>Por cobrar</span><div class="big">${money(sum(e=>e.saldo))}</div></div>
+  <div class="kpi"><span>Capital prestado</span><div class="big">${money(capCalle)}</div><small class="note">En ${act.length} préstamo${act.length===1?'':'s'} activo${act.length===1?'':'s'}</small></div>
   <div class="kpi alert"><span>Atrasado</span><div class="big">${money(sum(e=>e.atraso))}</div></div>
   <div class="kpi"><span>Para cobrar hoy</span><div class="big">${money(sum(e=>e.hoy))}</div></div>
   <div class="kpi"><span>Cobrado en total</span><div class="big">${money(cobrado)}</div></div>
  </div>
- <p class="note">${act.length} préstamo${act.length===1?'':'s'} activo${act.length===1?'':'s'} · capital en la calle aprox. ${money(capCalle)}</p>
  <h2>Cobrar hoy${hoyL.length?` <span class="count">${hoyL.length}</span>`:''}</h2>
  ${hoyL.length?`<div class="list">${hoyL.map(([l,e])=>itemPrestamo(l,e,money(e.hoy))).join('')}</div>`:'<div class="empty">No hay cuotas que venzan hoy.</div>'}
  <h2>Atrasados${late.length?` <span class="count" style="background:var(--red);color:#fff">${late.length}</span>`:''}</h2>
@@ -683,7 +684,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='10';
+const APP_VERSION='11';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
