@@ -14,24 +14,32 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Libre+Caslon+Text:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
 /* Paleta: #0F172A #4B5563 #9CA3AF #E5E7EB #FFFFFF */
---bg:light-dark(#FFFFFF,#0F172A);--ink:light-dark(#0F172A,#FFFFFF);--mute:light-dark(#4B5563,#9CA3AF);
+--bg:light-dark(#FFFFFF,#0F172A);--page:light-dark(#F3F4F6,#0b1120);--ink:light-dark(#0F172A,#FFFFFF);--mute:light-dark(#4B5563,#9CA3AF);
 --line:light-dark(#E5E7EB,#4B5563);--soft:light-dark(#F3F4F6,#1a2336);--pri:light-dark(#0F172A,#E5E7EB);--onpri:light-dark(#FFFFFF,#0F172A);
 --teal:var(--pri);--tealx:light-dark(#0F172A,#E5E7EB);--head:#0F172A;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.06);
 --red:light-dark(#b42318,#ff8a80);--redbg:light-dark(#fdecea,#3a1714);--ok:light-dark(#166534,#86efac);--okbg:light-dark(#e8f5ec,#14301f);
 --amber:light-dark(#8a5a00,#ffcf70);--amberbg:light-dark(#fff4dc,#33280f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-h1,h2,.big{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.1;margin:0}
-h1{font-size:clamp(26px,5vw,36px)}h2{font-size:24px;margin:28px 0 12px}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+h1,h2,h3,.big{font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif;font-weight:800;line-height:1.1;margin:0;letter-spacing:-.02em}
+h1{font-size:clamp(28px,6vw,38px)}
+h2{font-size:19px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:10px;letter-spacing:-.01em}
+h2::after{content:"";flex:1;height:1px;background:var(--line)}
+dialog h2::after{display:none}
+.count{font:700 12px Inter,sans-serif;background:var(--pri);color:var(--onpri);border-radius:99px;padding:2px 9px;letter-spacing:0}
+.sub{color:var(--mute);font-size:15px;margin:6px 0 0}.sub::first-letter{text-transform:uppercase}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:24px 20px;box-shadow:var(--shadow)}
+.big{font-weight:700}
 .scroll{overflow-x:auto}
 header{background:var(--head);color:#fff;border-bottom:1px solid #4B5563;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
 header .in{max-width:1000px;margin:auto;display:flex;align-items:center;gap:12px;justify-content:space-between}
-header b{font:400 22px/1 "Libre Caslon Text",Georgia,serif}
+header b{font:800 20px/1 "Plus Jakarta Sans",Inter,sans-serif;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+header b svg{width:30px;height:30px;flex:none}
 header nav{display:flex;gap:4px}
 header nav button{background:transparent;color:#9CA3AF;border:0;font:500 15px Inter,sans-serif;padding:10px 12px;border-radius:8px;min-height:44px;cursor:pointer}
 header nav button.on{background:rgba(255,255,255,.16);color:#fff}
@@ -41,9 +49,12 @@ main{max-width:1000px;margin:auto;padding:20px 16px}
 .tabs button.on{color:var(--tealx)}.tabs svg{width:22px;height:22px}
 @media(max-width:720px){header nav{display:none}.tabs{display:flex}}
 @media(min-width:721px){body{padding-bottom:30px}}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:16px 0 8px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin:18px 0 10px}
 .kpi{background:var(--bg);padding:14px 16px}
-.kpi:first-child{background:#0F172A;color:#fff}.kpi:first-child span{color:#9CA3AF}
+.kpi:first-child{background:linear-gradient(135deg,#0F172A 0%,#1e293b 60%,#4B5563 140%);color:#fff;grid-column:1/-1;padding:20px}
+.kpis:has(.kpi:nth-child(4)) .kpi:last-child{grid-column:1/-1}
+@media(min-width:600px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis:has(.kpi:nth-child(4)) .kpi:last-child{grid-column:auto}}
+.kpi:first-child .big{font-size:clamp(32px,8vw,44px)}.kpi:first-child span{color:#9CA3AF}
 .kpis,.list{box-shadow:var(--shadow)}
 .kpi span{display:block;color:var(--mute);font-size:13px}
 .kpi .big{font-size:clamp(22px,4vw,30px);margin-top:4px;overflow-wrap:anywhere}
@@ -60,7 +71,9 @@ input,select,textarea{font:16px Inter,sans-serif;width:100%;padding:10px 12px;bo
 label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
 label.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px}label.chk input{width:22px;min-height:22px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
-.list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.list{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--bg)}
+.av{flex:none;width:40px;height:40px;border-radius:12px;background:var(--line);color:var(--ink);display:grid;place-items:center;font:700 14px Inter,sans-serif}
+.empty{background:var(--bg)}
 .item{display:flex;gap:12px;align-items:center;padding:14px 16px;border-top:1px solid var(--line);cursor:pointer;background:var(--bg)}
 .item:first-child{border-top:0}.item:hover{background:var(--soft)}
 .item .t{font-weight:600}.item .s{color:var(--mute);font-size:14px}
@@ -90,7 +103,7 @@ body.fuera #topnav,body.fuera .tabs{display:none!important}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<header><div class="in"><b>Mis préstamos</b>
+<header><div class="in"><b><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#FFFFFF"/><circle cx="16" cy="16" r="9" fill="none" stroke="#9CA3AF" stroke-width="1.6"/><text x="16" y="21" text-anchor="middle" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="800" font-size="13" fill="#0F172A">$</text></svg>Mis préstamos</b>
 <nav id="topnav"><button data-v="inicio">Inicio</button><button data-v="prestamos">Préstamos</button><button data-v="clientes">Clientes</button><button data-v="ajustes">Ajustes</button></nav></div></header>
 <main id="app"><p class="note">Cargando…</p></main>
 <div class="tabs" id="tabs">
@@ -268,7 +281,7 @@ const nombre=c=>c?esc(c.nombre):'<i>Cliente borrado</i>';
 let modoLogin='entrar';
 function vLogin(){
  const t={entrar:['Entrar','Entra con tu correo y contraseña.'],crear:['Crear cuenta','Cada cuenta tiene sus propios clientes y préstamos.'],olvido:['Recuperar contraseña','Te enviaremos un correo para crear una nueva.']}[modoLogin];
- return `<div style="max-width:420px;margin:4vh auto 0">
+ return `<div class="card" style="max-width:440px;margin:4vh auto 0">
  <h1>${t[0]}</h1><p class="note">${t[1]}</p>
  <form id="loginForm" novalidate>
  <label for="l-email">Correo</label><input id="l-email" name="email" type="email" autocomplete="username email" inputmode="email" required>
@@ -324,7 +337,7 @@ function entrarLocal(u){
 let perfilSel=null;
 function vPerfiles(){
  const us=usuarios();
- if(!us.length||modoLogin==='crear')return `<div style="max-width:420px;margin:4vh auto 0">
+ if(!us.length||modoLogin==='crear')return `<div class="card" style="max-width:440px;margin:4vh auto 0">
  <h1>${us.length?'Nuevo usuario':'Crea tu usuario'}</h1>
  <p class="note">Cada usuario tiene sus propios clientes y préstamos, separados de los demás. El PIN evita que otra persona en este celular entre a tus datos.</p>
  <form id="perfilForm" novalidate>
@@ -334,7 +347,7 @@ function vPerfiles(){
  <p class="note" id="l-msg" role="status" style="color:var(--red)"></p>
  <button class="pri" style="width:100%;margin-top:6px">Crear usuario</button></form>
  ${us.length?'<p><button class="link" data-login="entrar">‹ Volver</button></p>':''}</div>`;
- return `<div style="max-width:420px;margin:4vh auto 0"><h1>¿Quién eres?</h1><p class="note">Elige tu usuario y escribe tu PIN.</p>
+ return `<div class="card" style="max-width:440px;margin:4vh auto 0"><h1>¿Quién eres?</h1><p class="note">Elige tu usuario y escribe tu PIN.</p>
  <div class="list" style="margin-top:14px">${us.map(u=>`<div class="item" tabindex="0" data-perfil="${esc(u.id)}"><div class="sp t">${esc(u.nombre)}</div>${perfilSel===u.id?'':'<span class="note">›</span>'}</div>
  ${perfilSel===u.id?`<form id="pinForm" novalidate style="padding:0 16px 16px"><label for="p-pin">PIN de ${esc(u.nombre)}</label><input id="p-pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" autofocus>
  <p class="note" id="l-msg" role="status" style="color:var(--red)"></p><button class="pri" style="width:100%">Entrar</button></form>`:''}`).join('')}</div>
@@ -369,9 +382,10 @@ function render(){
  $('#app').innerHTML=({inicio:vInicio,prestamos:vPrestamos,clientes:vClientes,ajustes:vAjustes,prestamo:vPrestamo,cliente:vCliente}[view]||vInicio)();
 }
 
+const avatar=n=>`<span class="av" aria-hidden="true">${esc((n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</span>`;
 function itemPrestamo(l,e,extra){
  const pct=e.total?Math.round(e.pagado/e.total*100):0;
- return `<div class="item" tabindex="0" data-open="${esc(l.id)}"><div class="sp"><div class="t">${nombre(e.cliente)}</div>
+ return `<div class="item" tabindex="0" data-open="${esc(l.id)}">${avatar(e.cliente?.nombre)}<div class="sp"><div class="t">${nombre(e.cliente)}</div>
  <div class="s">${money(l.capital)} · ${FREQ[l.frecuencia]} · ${pct}% pagado</div></div>
  <div class="amt">${extra??money(e.saldo)}<div style="margin-top:4px">${tagFor(e)}</div></div></div>`;
 }
@@ -390,7 +404,7 @@ function vInicio2(){
  const hoyL=act.filter(([,e])=>e.hoy>0);
  const cobrado=db.pagos.reduce((a,p)=>a+ +p.monto,0);
  const capCalle=sum((e,l)=>Math.max(0,+l.capital-e.pagado*(+l.capital/e.total||0)));
- return `<div class="row"><h1 class="sp">Resumen</h1><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button></div>
+ return `<div class="row"><div class="sp"><h1>Resumen</h1><p class="sub">${new Date().toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'})}</p></div><button class="pri" data-act="nuevoPrestamo">Nuevo préstamo</button></div>
  <div class="kpis">
   <div class="kpi"><span>Por cobrar</span><div class="big">${money(sum(e=>e.saldo))}</div></div>
   <div class="kpi alert"><span>Atrasado</span><div class="big">${money(sum(e=>e.atraso))}</div></div>
@@ -398,9 +412,9 @@ function vInicio2(){
   <div class="kpi"><span>Cobrado en total</span><div class="big">${money(cobrado)}</div></div>
  </div>
  <p class="note">${act.length} préstamo${act.length===1?'':'s'} activo${act.length===1?'':'s'} · capital en la calle aprox. ${money(capCalle)}</p>
- <h2>Cobrar hoy</h2>
+ <h2>Cobrar hoy${hoyL.length?` <span class="count">${hoyL.length}</span>`:''}</h2>
  ${hoyL.length?`<div class="list">${hoyL.map(([l,e])=>itemPrestamo(l,e,money(e.hoy))).join('')}</div>`:'<div class="empty">No hay cuotas que venzan hoy.</div>'}
- <h2>Atrasados</h2>
+ <h2>Atrasados${late.length?` <span class="count" style="background:var(--red);color:#fff">${late.length}</span>`:''}</h2>
  ${late.length?`<div class="list">${late.map(([l,e])=>itemPrestamo(l,e,`<span style="color:var(--red)">${money(e.atraso)}</span>`)).join('')}</div>`:'<div class="empty">Nadie está atrasado. 👍</div>'}`;
 }
 
@@ -422,7 +436,7 @@ function vClientes(){
  return `<div class="row"><h1 class="sp">Clientes</h1><button class="pri" data-act="nuevoCliente">Nuevo cliente</button></div>
  <div class="row" style="margin:16px 0"><input id="busca" placeholder="Buscar cliente" value="${esc(busca)}"></div>
  ${list.length?`<div class="list">${list.map(c=>{const ls=db.prestamos.filter(l=>l.cliente===c.id).map(estado);const saldo=ls.reduce((a,e)=>a+e.saldo,0),late=ls.some(e=>e.atraso>0);
- return `<div class="item" tabindex="0" data-cli="${esc(c.id)}"><div class="sp"><div class="t">${esc(c.nombre)}</div><div class="s">${esc(c.telefono||'Sin teléfono')} · ${ls.length} préstamo${ls.length===1?'':'s'}</div></div>
+ return `<div class="item" tabindex="0" data-cli="${esc(c.id)}">${avatar(c.nombre)}<div class="sp"><div class="t">${esc(c.nombre)}</div><div class="s">${esc(c.telefono||'Sin teléfono')} · ${ls.length} préstamo${ls.length===1?'':'s'}</div></div>
  <div class="amt">${money(saldo)}${late?'<div style="margin-top:4px"><span class="tag late">Atrasado</span></div>':''}</div></div>`}).join('')}</div>`:'<div class="empty">Aún no hay clientes.</div>'}`;
 }
 
