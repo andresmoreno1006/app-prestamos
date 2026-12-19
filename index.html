@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mis préstamos</title>
 <meta name="claude:search" content="App web para llevar el control de préstamos: registra clientes, crea préstamos con interés y cuotas, anota pagos y ve saldos y cuotas atrasadas. Pantalla de resumen con lo que hay por cobrar hoy, lista de préstamos y plan de pagos de cada uno. Similar a un cuaderno de cobros o una cartera de créditos.">
-<meta name="theme-color" content="#0b5d63">
+<meta name="theme-color" content="#0F172A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Préstamos">
@@ -17,9 +17,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Libre+Caslon+Text:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
---bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eef0);--mute:light-dark(#5b6470,#9aa8ad);
---line:light-dark(#e3e6e8,#22302f);--soft:light-dark(#f3f6f6,#132022);--teal:#0b5d63;--tealx:light-dark(#0b5d63,#5fc3c9);
---red:light-dark(#b42318,#ff8a80);--redbg:light-dark(#fdecea,#3a1714);--ok:light-dark(#0b5d63,#5fc3c9);--okbg:light-dark(#e4f2f2,#12302f);
+/* Paleta: #0F172A #4B5563 #9CA3AF #E5E7EB #FFFFFF */
+--bg:light-dark(#FFFFFF,#0F172A);--ink:light-dark(#0F172A,#FFFFFF);--mute:light-dark(#4B5563,#9CA3AF);
+--line:light-dark(#E5E7EB,#4B5563);--soft:light-dark(#F3F4F6,#1a2336);--pri:light-dark(#0F172A,#E5E7EB);--onpri:light-dark(#FFFFFF,#0F172A);
+--teal:var(--pri);--tealx:light-dark(#0F172A,#E5E7EB);--head:#0F172A;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.06);
+--red:light-dark(#b42318,#ff8a80);--redbg:light-dark(#fdecea,#3a1714);--ok:light-dark(#166534,#86efac);--okbg:light-dark(#e8f5ec,#14301f);
 --amber:light-dark(#8a5a00,#ffcf70);--amberbg:light-dark(#fff4dc,#33280f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -27,11 +29,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-u
 h1,h2,.big{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.1;margin:0}
 h1{font-size:clamp(26px,5vw,36px)}h2{font-size:24px;margin:28px 0 12px}
 .scroll{overflow-x:auto}
-header{background:var(--teal);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+header{background:var(--head);color:#fff;border-bottom:1px solid #4B5563;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
 header .in{max-width:1000px;margin:auto;display:flex;align-items:center;gap:12px;justify-content:space-between}
 header b{font:400 22px/1 "Libre Caslon Text",Georgia,serif}
 header nav{display:flex;gap:4px}
-header nav button{background:transparent;color:#d7eeee;border:0;font:500 15px Inter,sans-serif;padding:10px 12px;border-radius:8px;min-height:44px;cursor:pointer}
+header nav button{background:transparent;color:#9CA3AF;border:0;font:500 15px Inter,sans-serif;padding:10px 12px;border-radius:8px;min-height:44px;cursor:pointer}
 header nav button.on{background:rgba(255,255,255,.16);color:#fff}
 main{max-width:1000px;margin:auto;padding:20px 16px}
 .tabs{position:fixed;inset:auto 0 0 0;background:var(--bg);border-top:1px solid var(--line);display:none;padding-bottom:env(safe-area-inset-bottom);z-index:5}
@@ -41,16 +43,19 @@ main{max-width:1000px;margin:auto;padding:20px 16px}
 @media(min-width:721px){body{padding-bottom:30px}}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:16px 0 8px}
 .kpi{background:var(--bg);padding:14px 16px}
+.kpi:first-child{background:#0F172A;color:#fff}.kpi:first-child span{color:#9CA3AF}
+.kpis,.list{box-shadow:var(--shadow)}
 .kpi span{display:block;color:var(--mute);font-size:13px}
 .kpi .big{font-size:clamp(22px,4vw,30px);margin-top:4px;overflow-wrap:anywhere}
 .kpi.alert .big{color:var(--red)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .sp{flex:1}
 button,.btn{font:600 15px Inter,sans-serif;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 16px;min-height:44px;cursor:pointer}
-button.pri{background:var(--teal);border-color:var(--teal);color:#fff}
+button.pri{background:var(--pri);border-color:var(--pri);color:var(--onpri)}
+button.pri:hover{opacity:.9}button:not(.pri):not(.link):hover{border-color:#9CA3AF}
 button.danger{color:var(--red)}
 button.link{border:0;background:none;color:var(--tealx);padding:6px 4px;min-height:0;font-weight:600}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.item:focus-visible{outline:3px solid #5fc3c9;outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.item:focus-visible{outline:3px solid #9CA3AF;outline-offset:2px}
 input,select,textarea{font:16px Inter,sans-serif;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
 label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
 label.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px}label.chk input{width:22px;min-height:22px}
@@ -75,7 +80,7 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 dialog::backdrop{background:rgba(10,20,22,.55)}
 dialog form{padding:20px}dialog h2{margin:0 0 4px}
 dialog .act{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
-.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#14161a;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
+.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#0F172A;color:#fff;border:1px solid #4B5563;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.on{opacity:1}
 body.fuera #topnav,body.fuera .tabs{display:none!important}
 .aviso{background:var(--amberbg);color:var(--ink);border-radius:12px;padding:12px 14px;margin:0 0 16px}
