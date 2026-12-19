@@ -163,11 +163,29 @@ const save=()=>{
  if(demo)return;
  if(!cloud){if(user)lsSet(dataKey(user.id),JSON.stringify(db));return}
  if(!user)return;
- guardarCache();syncQ=syncQ.then(sync);
+ ediciones++;guardarCache();syncQ=syncQ.then(sync);
 };
 async function traer(t){
  const out=[];for(let i=0;;i+=1000){const {data,error}=await sb.from(t).select('*').order('creado').range(i,i+999);if(error)throw error;out.push(...data);if(data.length<1000)break}
  return out;
+}
+let ediciones=0,refrescando=false;
+// Trae los cambios hechos desde otros celulares (al volver a la app y cada 2 minutos).
+async function refrescar(){
+ if(!cloud||!user||user.offline||cargando||refrescando||!synced||!navigator.onLine)return;
+ refrescando=true;
+ try{
+  await syncQ;if(pendiente){await (syncQ=syncQ.then(sync));if(pendiente)return}
+  const ed=ediciones,u=user;
+  const [c,p,g,a]=await Promise.all([traer('clientes'),traer('prestamos'),traer('pagos'),sb.from('ajustes').select('moneda').maybeSingle()]);
+  if(ed!==ediciones||u!==user||pendiente)return;
+  const nuevo={clientes:c.map(r=>limpiar('clientes',r)),prestamos:p.map(r=>limpiar('prestamos',r)),pagos:g.map(r=>limpiar('pagos',r)),ajustes:{moneda:a.data?.moneda||'COP'}};
+  const antes=JSON.stringify(foto()),despues=foto(nuevo);
+  synced=despues;
+  if(JSON.stringify(despues)!==antes){if(demo)realDb=nuevo;else{db=nuevo;if(!dlg.open)render()}}
+  guardarCache();
+ }catch(e){console.error(e)}
+ finally{refrescando=false}
 }
 async function cargarUsuario(u){
  salirDemo();
@@ -405,7 +423,7 @@ function itemPrestamo(l,e,extra){
 
 function vInicio(){
  const banner=localPendiente().map(x=>`<div class="aviso"><b>Hay datos guardados en este celular ${esc(x.nombre)}</b> (${x.d.clientes.length} clientes, ${x.d.prestamos.length} préstamos). ¿Son tuyos?<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal" data-id="${esc(x.key)}">Subirlos a mi cuenta</button><button data-act="ignorarLocal" data-id="${esc(x.key)}">No son míos</button></div></div>`).join('');
- return banner+vInicio2()}
+ return (pendiente&&cloud?'<div class="aviso"><b>Hay cambios sin subir a la nube.</b> Se suben solos cuando haya internet.<div class="row" style="margin-top:8px"><button data-act="reintentar">Reintentar ahora</button></div></div>':'')+banner+vInicio2()}
 function vInicio2(){
  if(!db.prestamos.length&&!db.clientes.length)return `<h1>${saludo()}</h1>${pedirNombre()}
  <p>Aquí llevas tus préstamos: clientes, cuotas, pagos y atrasos. Empieza creando tu primer préstamo.</p>
@@ -658,6 +676,7 @@ document.addEventListener('click',ev=>{
  else if(a==='editarCliente')formCliente(db.clientes.find(c=>c.id===id));
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
  else if(a==='verPago')verPago(id);
+ else if(a==='reintentar'){syncQ=syncQ.then(sync).then(()=>{render();if(!pendiente)toast('Todo está guardado en la nube')})}
  else if(a==='miNombre')abrir(`<h2>Tu nombre</h2><label for="m-n">¿Cómo te llamas?</label><input id="m-n" name="nombre" autocomplete="name" value="${esc(miNombre())}"><p class="note" id="err" style="color:var(--red)"></p><div class="act"><button value="cancel">Cancelar</button><button class="pri" value="ok">Guardar</button></div>`,fd=>{const n=(fd.nombre||'').trim();if(!n){dlg.querySelector('#err').textContent='Escribe tu nombre.';return false}
   sb.auth.updateUser({data:{nombre:n}}).then(({data,error})=>{if(error){toast('No se pudo guardar. Revisa tu internet.');return}user=data.user;toast('Nombre guardado');render()})});
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
@@ -695,7 +714,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='12';
+const APP_VERSION='13';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
@@ -711,7 +730,8 @@ async function buscarVersion(){
   location.reload();
  }catch(e){}
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')buscarVersion()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){buscarVersion();refrescar()}});
+setInterval(()=>{if(document.visibilityState==='visible')refrescar()},2*60*1000);
 addEventListener('online',buscarVersion);setInterval(buscarVersion,30*60*1000);setTimeout(buscarVersion,3000);
 }
 </script>
