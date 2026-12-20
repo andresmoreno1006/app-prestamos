@@ -265,6 +265,8 @@ const today=()=>ymd(new Date());
 const fdate=s=>parse(s).toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'numeric'});
 const daysBetween=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
 
+// Límite de cuotas: evita que un número muy grande (por ejemplo, el capital escrito por error) bloquee la app.
+const MAXC=400;
 const FACTOR={diaria:1/30,semanal:7/30,quincenal:1/2,mensual:1};
 const FREQ={diaria:'Diaria',semanal:'Semanal',quincenal:'Quincenal',mensual:'Mensual'};
 const MODOS={
@@ -287,7 +289,7 @@ function fechas(l){
  return out;
 }
 function plan(l){
- const n=Math.max(1,+l.cuotas||1),P=+l.capital||0,r=(+l.tasa||0)/100*(l.modo==='total'?1:FACTOR[l.frecuencia]||1),f=fechas({...l,cuotas:n});
+ const n=Math.min(MAXC,Math.max(1,Math.round(+l.cuotas)||1)),P=+l.capital||0,r=(+l.tasa||0)/100*(l.modo==='total'?1:FACTOR[l.frecuencia]||1),f=fechas({...l,cuotas:n});
  const rows=[];let restoCap=P;
  for(let i=0;i<n;i++){
   let cap,int;const last=i===n-1;
@@ -520,6 +522,7 @@ function vPrestamo(){
  <div class="bar"><i style="width:${pct}%"></i></div>
  <p class="note">${Math.round(pct)}% de ${money(e.total)} · ${e.proxima?`Próxima cuota ${fdate(e.proxima.fecha)}: ${money(e.proxima.falta)}`:e.saldo>0?'Todas las cuotas ya vencieron':'Préstamo terminado'}${e.atraso?` · ${e.vencidas} cuota${e.vencidas===1?'':'s'} vencida${e.vencidas===1?'':'s'}, la más vieja hace ${e.dias} días`:''}</p>
  <div class="row" style="margin-top:14px">${e.saldo>0?`<button class="pri" data-act="pago" data-id="${esc(l.id)}">Registrar abono</button>`:''}<button data-act="editarPrestamo" data-id="${esc(l.id)}">Editar préstamo</button>${e.cliente?`<button data-cli="${esc(e.cliente.id)}">Ver cliente</button>`:''}</div>
+ ${+l.cuotas>MAXC?`<div class="aviso" style="margin-top:14px"><b>Este préstamo tiene ${esc(l.cuotas)} cuotas</b>, más de las ${MAXC} permitidas; solo se muestran ${MAXC}. Seguramente es un error al escribir: toca "Editar préstamo" y corrige el número de cuotas.</div>`:''}
  ${l.notas?`<p>${esc(l.notas)}</p>`:''}
  <h2>Abonos</h2><p class="note" style="margin-top:-6px">Toca un abono para ver el detalle, modificarlo o borrarlo.</p>
  ${e.pagos.length?`<div class="list">${e.pagos.slice().reverse().map(p=>{const ap=e.aplic[p.id];return `<div class="item" tabindex="0" data-act="verPago" data-id="${esc(p.id)}"><div class="sp"><div class="t">${money(p.monto)}</div><div class="s">${fdate(p.fecha)} · ${ap.cuotas.length?(ap.cuotas.length>1?`cuotas ${ap.cuotas[0].n} a ${ap.cuotas.at(-1).n}`:`cuota ${ap.cuotas[0].n}`):''}${p.nota?' · '+esc(p.nota):''}</div></div><div class="amt"><span class="note">Saldo después</span><div>${money(ap.saldoDespues)}</div></div></div>`}).join('')}</div>`:'<div class="empty">Todavía no hay pagos.</div>'}
@@ -591,7 +594,7 @@ function formPrestamo(l,clienteId){
  <label for="f-modo">Cómo se cobra el interés</label><select id="f-modo" name="modo">${Object.entries(MODOS).map(([k,m])=>`<option value="${k}" ${l.modo===k?'selected':''}>${m.n}</option>`).join('')}</select>
  <p class="note" id="modoAyuda"></p>
  <div class="grid2"><div><label for="f-frec">Frecuencia de pago</label><select id="f-frec" name="frecuencia">${Object.entries(FREQ).map(([k,n])=>`<option value="${k}" ${l.frecuencia===k?'selected':''}>${n}</option>`).join('')}</select></div>
- <div><label for="f-cuotas">Número de cuotas</label><input id="f-cuotas" name="cuotas" type="number" inputmode="numeric" min="1" step="1" value="${esc(l.cuotas)}"></div></div>
+ <div><label for="f-cuotas">Número de cuotas</label><input id="f-cuotas" name="cuotas" type="number" inputmode="numeric" min="1" max="400" step="1" value="${esc(l.cuotas)}"></div></div>
  <div class="grid2"><div><label for="f-ini">Fecha del préstamo</label><input id="f-ini" name="inicio" type="date" value="${esc(l.inicio)}"></div>
  <div id="domWrap"><label class="chk" style="margin-top:38px"><input type="checkbox" name="sinDomingo" ${l.sinDomingo?'checked':''}> No cobrar domingos</label></div></div>
  <label for="f-notas">Notas</label><textarea id="f-notas" name="notas" rows="2">${esc(l.notas)}</textarea>
@@ -600,7 +603,7 @@ function formPrestamo(l,clienteId){
  <div class="act"><button value="cancel">Cancelar</button><button class="pri" value="ok">Guardar</button></div>`,
  fd=>{
   const d={cliente:fd.cliente,capital:+fd.capital,tasa:+fd.tasa||0,modo:fd.modo,frecuencia:fd.frecuencia,cuotas:Math.round(+fd.cuotas),inicio:fd.inicio,sinDomingo:!!fd.sinDomingo,notas:fd.notas};
-  const err=!d.cliente?'Elige o crea el cliente.':!(d.capital>0)?'Escribe el capital prestado.':!(d.cuotas>=1)?'El número de cuotas debe ser 1 o más.':!d.inicio?'Elige la fecha.':'';
+  const err=!d.cliente?'Elige o crea el cliente.':!(d.capital>0)?'Escribe el capital prestado.':!(d.cuotas>=1)?'El número de cuotas debe ser 1 o más.':d.cuotas>MAXC?`El máximo es ${MAXC} cuotas. ¿Escribiste el capital en el número de cuotas?`:!d.inicio?'Elige la fecha.':'';
   if(err){dlg.querySelector('#err').textContent=err;return false}
   if(edit)Object.assign(db.prestamos.find(x=>x.id===l.id),d);else{d.id=uid();d.creado=new Date().toISOString();db.prestamos.push(d);l=d}
   save();toast('Préstamo guardado');go('prestamo',l.id);
@@ -612,6 +615,7 @@ function formPrestamo(l,clienteId){
   f.querySelector('#domWrap').style.visibility=fd.frecuencia==='diaria'?'visible':'hidden';
   const p={capital:+fd.capital,tasa:+fd.tasa,modo:fd.modo,frecuencia:fd.frecuencia,cuotas:Math.round(+fd.cuotas),inicio:fd.inicio||today(),sinDomingo:!!fd.sinDomingo};
   const prev=f.querySelector('#prev');
+  if(p.cuotas>MAXC){prev.innerHTML=`<b style="color:var(--red)">Máximo ${MAXC} cuotas.</b> Revisa el número: parece que ahí va otro dato.`;return}
   if(!(p.capital>0)||!(p.cuotas>=1)){prev.textContent='Escribe el capital y el número de cuotas para ver el cálculo.';return}
   const rows=plan(p),tot=rows.reduce((a,r)=>a+r.total,0),cuotasIguales=rows.every(r=>Math.abs(r.total-rows[0].total)<1);
   prev.innerHTML=`Cuota: <b>${money(rows[0].total)}</b>${cuotasIguales?'':` (última ${money(rows.at(-1).total)})`}<br>Total a cobrar: <b>${money(tot)}</b> · Ganancia: <b>${money(tot-p.capital)}</b><br>Primera cuota ${fdate(rows[0].fecha)}, última ${fdate(rows.at(-1).fecha)}`;
@@ -737,7 +741,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='15';
+const APP_VERSION='16';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
