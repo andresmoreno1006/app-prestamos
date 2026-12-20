@@ -147,8 +147,11 @@ const esRed=e=>!e||!e.code||/fetch|network|load failed|timeout/i.test(e.message|
 // Si el servidor rechaza algo (por ejemplo, un préstamo cuyo cliente se borró desde otro celular),
 // se compara con lo que realmente hay en la nube y se vuelve a subir lo que falte, padres primero.
 async function reconciliar(){
- const srv={};for(const t of ['clientes','prestamos','pagos']){const rows=await traer(t);srv[t]={};for(const r of rows){const o=limpiar(t,r);srv[t][o.id]=JSON.stringify(o)}}
- for(const t in srv)synced[t]=srv[t];
+ const srv={},filas={};for(const t of ['clientes','prestamos','pagos']){filas[t]=(await traer(t)).map(r=>limpiar(t,r));srv[t]={};for(const o of filas[t])srv[t][o.id]=JSON.stringify(o)}
+ // Lo que está en la nube y este celular nunca conoció lo creó otro dispositivo: se agrega aquí (no se borra).
+ // Lo que este celular conocía y borró localmente sí se borra de la nube en el siguiente paso.
+ const real=datosReales();
+ for(const t in srv){const local=new Set(real[t].map(x=>x.id));for(const o of filas[t])if(!local.has(o.id)&&!(o.id in synced[t]))real[t].push(o);synced[t]=srv[t]}
 }
 async function sync(intento=0){
  if(!user||!synced)return;
@@ -214,8 +217,10 @@ async function cargarUsuario(u){
  if(u.offline){cargando=false;render();return}
  try{
   if(cache&&cache.pendiente&&cache.synced){await (syncQ=syncQ.then(sync));if(pendiente)return}
+  const ed0=ediciones;
   const [c,p,g,a]=await Promise.all([traer('clientes'),traer('prestamos'),traer('pagos'),sb.from('ajustes').select('moneda').maybeSingle()]);
   if(user!==u)return;
+  if(ediciones!==ed0){cargando=false;render();setTimeout(refrescar,1500);return}
   const nuevo={clientes:c.map(r=>limpiar('clientes',r)),prestamos:p.map(r=>limpiar('prestamos',r)),pagos:g.map(r=>limpiar('pagos',r)),ajustes:{moneda:a.data?.moneda||'COP'}};
   if(demo)realDb=nuevo;else db=nuevo;
   synced=foto(nuevo);pendiente=false;guardarCache();
@@ -732,7 +737,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='14';
+const APP_VERSION='15';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
