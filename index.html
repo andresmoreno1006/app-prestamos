@@ -142,12 +142,23 @@ const datosReales=()=>demo?realDb:db;
 const foto=(src=datosReales())=>{const s={};for(const t in CAMPOS){s[t]={};for(const r of src[t]){const o=limpiar(t,r);s[t][o.id]=JSON.stringify(o)}}s.moneda=src.ajustes.moneda;return s};
 const cacheKey=()=>'prestamos.nube.'+user.id;
 const guardarCache=()=>lsSet(cacheKey(),JSON.stringify({db:datosReales(),synced,pendiente}));
-async function sync(){
+let ultimoError='';
+const esRed=e=>!e||!e.code||/fetch|network|load failed|timeout/i.test(e.message||'');
+// Si el servidor rechaza algo (por ejemplo, un préstamo cuyo cliente se borró desde otro celular),
+// se compara con lo que realmente hay en la nube y se vuelve a subir lo que falte, padres primero.
+async function reconciliar(){
+ const srv={};for(const t of ['clientes','prestamos','pagos']){const rows=await traer(t);srv[t]={};for(const r of rows){const o=limpiar(t,r);srv[t][o.id]=JSON.stringify(o)}}
+ for(const t in srv)synced[t]=srv[t];
+}
+async function sync(intento=0){
  if(!user||!synced)return;
  const s=foto();
  try{
   for(const t of ['clientes','prestamos','pagos']){
-   const up=Object.entries(s[t]).filter(([id,j])=>synced[t][id]!==j);
+   let up=Object.entries(s[t]).filter(([id,j])=>synced[t][id]!==j);
+   // No subir registros huérfanos (su cliente o préstamo ya no existe en ningún lado)
+   if(t==='prestamos')up=up.filter(([,j])=>{const c=JSON.parse(j).cliente;return c in s.clientes||c in synced.clientes});
+   if(t==='pagos')up=up.filter(([,j])=>{const l=JSON.parse(j).prestamo;return l in s.prestamos||l in synced.prestamos});
    if(up.length){const {error}=await sb.from(t).upsert(up.map(([,j])=>({...JSON.parse(j),user_id:user.id})));if(error)throw error;for(const [id,j] of up)synced[t][id]=j}
   }
   for(const t of ['pagos','prestamos','clientes']){
@@ -155,8 +166,15 @@ async function sync(){
    if(del.length){const {error}=await sb.from(t).delete().in('id',del);if(error)throw error;for(const id of del)delete synced[t][id]}
   }
   if(synced.moneda!==s.moneda){const {error}=await sb.from('ajustes').upsert({user_id:user.id,moneda:s.moneda});if(error)throw error;synced.moneda=s.moneda}
+  ultimoError='';
   if(pendiente){pendiente=false;toast('Cambios guardados en la nube')}
- }catch(e){console.error(e);if(!pendiente)toast('Sin conexión: se guardará cuando vuelva el internet');pendiente=true}
+ }catch(e){
+  console.error(e);
+  if(!esRed(e)&&intento<1){try{await reconciliar();return sync(intento+1)}catch(e2){console.error(e2)}}
+  ultimoError=esRed(e)?'':(e.message||String(e));
+  if(!pendiente)toast(ultimoError?'No se pudo guardar en la nube: '+ultimoError:'Sin conexión: se guardará cuando vuelva el internet');
+  pendiente=true;
+ }
  guardarCache();
 }
 const save=()=>{
@@ -423,7 +441,7 @@ function itemPrestamo(l,e,extra){
 
 function vInicio(){
  const banner=localPendiente().map(x=>`<div class="aviso"><b>Hay datos guardados en este celular ${esc(x.nombre)}</b> (${x.d.clientes.length} clientes, ${x.d.prestamos.length} préstamos). ¿Son tuyos?<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal" data-id="${esc(x.key)}">Subirlos a mi cuenta</button><button data-act="ignorarLocal" data-id="${esc(x.key)}">No son míos</button></div></div>`).join('');
- return (pendiente&&cloud?'<div class="aviso"><b>Hay cambios sin subir a la nube.</b> Se suben solos cuando haya internet.<div class="row" style="margin-top:8px"><button data-act="reintentar">Reintentar ahora</button></div></div>':'')+banner+vInicio2()}
+ return (pendiente&&cloud?`<div class="aviso"><b>Hay cambios sin subir a la nube.</b> ${ultimoError?'Error: '+esc(ultimoError):'Se suben solos cuando haya internet.'}<div class="row" style="margin-top:8px"><button data-act="reintentar">Reintentar ahora</button></div></div>`:'')+banner+vInicio2()}
 function vInicio2(){
  if(!db.prestamos.length&&!db.clientes.length)return `<h1>${saludo()}</h1>${pedirNombre()}
  <p>Aquí llevas tus préstamos: clientes, cuotas, pagos y atrasos. Empieza creando tu primer préstamo.</p>
@@ -714,7 +732,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='13';
+const APP_VERSION='14';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
