@@ -1,6 +1,6 @@
 // Abre la app al instante desde la copia guardada y la actualiza en segundo plano.
 // La página revisa version.json y, si hay versión nueva, descarga los archivos y se recarga una vez.
-const CACHE='prestamos-app'; // v16
+const CACHE='prestamos-app'; // v17
 const FILES=['./','index.html','config.js','supabase.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
@@ -13,4 +13,14 @@ self.addEventListener('fetch',e=>{
   if(hit){e.waitUntil(red.catch(()=>{}));return hit}
   return red.catch(()=>caches.match('index.html'));
  }));
+});
+
+// Notificaciones de cobros (enviadas por la tarea diaria de GitHub)
+self.addEventListener('push',e=>{
+ let d={};try{d=e.data?e.data.json():{}}catch(x){d={body:e.data&&e.data.text()}}
+ e.waitUntil(self.registration.showNotification(d.title||'Mis préstamos',{body:d.body||'',icon:'icon-192.png',badge:'icon-192.png',tag:d.tag||'cobros',data:{url:d.url||'./'}}));
+});
+self.addEventListener('notificationclick',e=>{
+ e.notification.close();
+ e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(ws=>{for(const w of ws)if('focus' in w)return w.focus();return self.clients.openWindow(e.notification.data?.url||'./')}));
 });

@@ -226,6 +226,7 @@ async function cargarUsuario(u){
   synced=foto(nuevo);pendiente=false;guardarCache();
  }catch(e){console.error(e);if(!cache)toast('No se pudieron cargar tus datos. Revisa tu internet.')}
  cargando=false;render();
+ revisarNotis().then(render);
 }
 if(cloud){
  sb=supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -424,6 +425,52 @@ async function entrarPerfil(f){
  if(await hashPin(pin,u.salt)!==u.hash){msg.textContent='PIN incorrecto.';f.pin.value='';f.pin.focus();return}
  perfilSel=null;entrarLocal(u);render();
 }
+/* ---------- Notificaciones de cobros ---------- */
+const esIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const instalada=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushSoportado=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+let notiEstado='?';// '?', 'activas', 'inactivas', 'bloqueadas', 'no'
+async function revisarNotis(){
+ if(!cloud||!CFG.vapidPublicKey){notiEstado='no';return}
+ if(!pushSoportado()){notiEstado='no';return}
+ if(Notification.permission==='denied'){notiEstado='bloqueadas';return}
+ try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();notiEstado=sub&&Notification.permission==='granted'?'activas':'inactivas'}catch(e){notiEstado='inactivas'}
+}
+const b64u8=b=>{const p='='.repeat((4-b.length%4)%4),s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(s,c=>c.charCodeAt(0))};
+async function activarNotis(){
+ if(!pushSoportado()){toast(esIOS&&!instalada()?'Primero agrega la app a la pantalla de inicio':'Este navegador no permite notificaciones');return}
+ const perm=await Notification.requestPermission();
+ if(perm!=='granted'){notiEstado=perm==='denied'?'bloqueadas':'inactivas';render();toast('No se activaron las notificaciones');return}
+ try{
+  const reg=await navigator.serviceWorker.ready;
+  const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u8(CFG.vapidPublicKey)});
+  const j=sub.toJSON();
+  const {error}=await sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:user.id,p256dh:j.keys.p256dh,auth:j.keys.auth});
+  if(error)throw error;
+  notiEstado='activas';render();toast('Listo: te avisaremos cada mañana de tus cobros');
+  reg.showNotification('Recordatorios activados',{body:'Cada mañana te avisaremos qué cobros tienes ese día y quién está atrasado.',icon:'icon-192.png',tag:'cobros'}).catch(()=>{});
+ }catch(e){console.error(e);toast('No se pudieron activar: '+(e.message||e))}
+}
+async function desactivarNotis(){
+ try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();
+  if(sub){await sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}}catch(e){console.error(e)}
+ notiEstado='inactivas';render();toast('Notificaciones desactivadas');
+}
+function avisoNotis(){
+ if(!cloud||!user||user.offline||demo)return '';
+ if(lsGet('prestamos.notis.oculto')==='1')return '';
+ if(esIOS&&!instalada())return `<div class="aviso"><b>Instala la app para recibir recordatorios.</b> En Safari toca Compartir y luego "Agregar a pantalla de inicio". Después ábrela desde el ícono y activa las notificaciones.<div class="row" style="margin-top:8px"><button data-act="ocultarNotis">Ahora no</button></div></div>`;
+ if(notiEstado!=='inactivas')return '';
+ return `<div class="aviso"><b>Activa los recordatorios de cobro.</b> Cada mañana te llega una notificación con los cobros del día y los atrasados, sin abrir la app.<div class="row" style="margin-top:8px"><button class="pri" data-act="activarNotis">Activar notificaciones</button><button data-act="ocultarNotis">Ahora no</button></div></div>`;
+}
+function seccionNotis(){
+ if(!cloud||!user)return '';
+ const t={activas:'<span class="tag ok">Activadas</span> Cada mañana (7:00 a. m.) te llega un aviso con los cobros del día y los atrasados.',
+  inactivas:'Recibe cada mañana un aviso con los cobros del día y los atrasados, sin abrir la app.',
+  bloqueadas:'Las bloqueaste para esta app. Para activarlas, ve a los ajustes del celular → Notificaciones → Mis préstamos (o el navegador) y permítelas.',
+  no:esIOS&&!instalada()?'En iPhone primero agrega la app a la pantalla de inicio (Safari → Compartir → "Agregar a pantalla de inicio") y ábrela desde el ícono.':'Este navegador no permite notificaciones.','?':'Revisando…'}[notiEstado];
+ return `<h2>Recordatorios</h2><p>${t}</p>${notiEstado==='inactivas'?'<button class="pri" data-act="activarNotis">Activar notificaciones</button>':notiEstado==='activas'?'<button data-act="desactivarNotis">Desactivar en este celular</button>':''}`;
+}
 let view='inicio',param=null,filtro='activos',busca='';
 function go(v,p){view=v;param=p??null;render();window.scrollTo(0,0)}
 function render(){
@@ -448,7 +495,7 @@ function itemPrestamo(l,e,extra){
 
 function vInicio(){
  const banner=localPendiente().map(x=>`<div class="aviso"><b>Hay datos guardados en este celular ${esc(x.nombre)}</b> (${x.d.clientes.length} clientes, ${x.d.prestamos.length} préstamos). ¿Son tuyos?<div class="row" style="margin-top:8px"><button class="pri" data-act="subirLocal" data-id="${esc(x.key)}">Subirlos a mi cuenta</button><button data-act="ignorarLocal" data-id="${esc(x.key)}">No son míos</button></div></div>`).join('');
- return (pendiente&&cloud?`<div class="aviso"><b>Hay cambios sin subir a la nube.</b> ${ultimoError?'Error: '+esc(ultimoError):'Se suben solos cuando haya internet.'}<div class="row" style="margin-top:8px"><button data-act="reintentar">Reintentar ahora</button></div></div>`:'')+banner+vInicio2()}
+ return (pendiente&&cloud?`<div class="aviso"><b>Hay cambios sin subir a la nube.</b> ${ultimoError?'Error: '+esc(ultimoError):'Se suben solos cuando haya internet.'}<div class="row" style="margin-top:8px"><button data-act="reintentar">Reintentar ahora</button></div></div>`:'')+avisoNotis()+banner+vInicio2()}
 function vInicio2(){
  if(!db.prestamos.length&&!db.clientes.length)return `<h1>${saludo()}</h1>${pedirNombre()}
  <p>Aquí llevas tus préstamos: clientes, cuotas, pagos y atrasos. Empieza creando tu primer préstamo.</p>
@@ -536,6 +583,7 @@ function vPrestamo(){
 function vAjustes(){
  const monedas=[['COP','Peso colombiano'],['MXN','Peso mexicano'],['USD','Dólar'],['EUR','Euro'],['PEN','Sol peruano'],['CLP','Peso chileno'],['ARS','Peso argentino'],['GTQ','Quetzal'],['DOP','Peso dominicano'],['BOB','Boliviano']];
  return `<h1>Ajustes</h1>
+ ${seccionNotis()}
  ${!cloud&&user?`<h2>Tu usuario</h2><p>Estás como <b>${esc(user.nombre)}</b>. Tus datos se guardan en este celular, separados de los otros usuarios.</p><div class="row"><button data-act="salir">Cerrar sesión</button><button class="danger" data-act="borrarUsuario">Borrar mi usuario</button></div>`:''}
  ${cloud&&user?`<h2>Tu cuenta</h2><p>${miNombre()?`Hola, <b>${esc(miNombre())}</b>. `:''}Entraste como <b>${esc(user.email)}</b>. Tus datos se guardan en la nube y los ves desde cualquier celular o computador con esta cuenta.${pendiente?' <span class="tag part">Hay cambios sin subir</span>':''}</p><div class="row"><button data-act="miNombre">${miNombre()?'Cambiar mi nombre':'Agregar mi nombre'}</button><button data-act="salir">Cerrar sesión</button></div>`:''}
  <label for="moneda">Moneda</label><select id="moneda">${monedas.map(([c,n])=>`<option value="${c}" ${db.ajustes.moneda===c?'selected':''}>${n} (${c})</option>`).join('')}</select>
@@ -703,13 +751,16 @@ document.addEventListener('click',ev=>{
  else if(a==='editarCliente')formCliente(db.clientes.find(c=>c.id===id));
  else if(a==='editarPrestamo')formPrestamo(db.prestamos.find(l=>l.id===id));
  else if(a==='verPago')verPago(id);
+ else if(a==='activarNotis')activarNotis();
+ else if(a==='desactivarNotis')desactivarNotis();
+ else if(a==='ocultarNotis'){lsSet('prestamos.notis.oculto','1');render()}
  else if(a==='reintentar'){syncQ=syncQ.then(sync).then(()=>{render();if(!pendiente)toast('Todo está guardado en la nube')})}
  else if(a==='miNombre')abrir(`<h2>Tu nombre</h2><label for="m-n">¿Cómo te llamas?</label><input id="m-n" name="nombre" autocomplete="name" value="${esc(miNombre())}"><p class="note" id="err" style="color:var(--red)"></p><div class="act"><button value="cancel">Cancelar</button><button class="pri" value="ok">Guardar</button></div>`,fd=>{const n=(fd.nombre||'').trim();if(!n){dlg.querySelector('#err').textContent='Escribe tu nombre.';return false}
   sb.auth.updateUser({data:{nombre:n}}).then(({data,error})=>{if(error){toast('No se pudo guardar. Revisa tu internet.');return}user=data.user;toast('Nombre guardado');render()})});
  else if(a==='pago')formPago(db.prestamos.find(l=>l.id===id));
  else if(a==='ejemplo')ejemplo();
  else if(a==='salirDemo'){salirDemo();view='inicio';render();toast('De vuelta a tus datos')}
- else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{salirDemo();if(cloud){saliendo=true;sb.auth.signOut()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
+ else if(a==='salir')confirmar('Cerrar sesión',pendiente?'Hay cambios que todavía no se han subido a la nube y se perderán. ¿Cerrar sesión igual?':'¿Seguro que quieres cerrar sesión?','Cerrar sesión',()=>{salirDemo();if(cloud){saliendo=true;(async()=>{try{const reg=await navigator.serviceWorker?.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}}catch(e){}notiEstado='?';sb.auth.signOut()})()}else{user=null;db=vacio();lsDel(SKEY);modoLogin='entrar'}});
  else if(a==='borrarUsuario')confirmar('Borrar mi usuario',`Se borrará el usuario ${esc(user.nombre)} con todos sus clientes, préstamos y pagos de este celular. No se puede deshacer.`,'Borrar usuario',()=>{lsDel(dataKey(user.id));lsSet(UKEY,JSON.stringify(usuarios().filter(u=>u.id!==user.id)));lsDel(SKEY);user=null;db=vacio();toast('Usuario borrado')});
  else if(a==='subirLocal'){const lp=localPendiente().find(x=>x.key===id);if(lp){const ids=t=>new Set(db[t].map(x=>x.id));for(const t of ['clientes','prestamos','pagos']){const h=ids(t);db[t].push(...(lp.d[t]||[]).filter(x=>!h.has(x.id)))}lsSet(id+'.subido',JSON.stringify(lp.d));lsDel(id);save();toast('Datos subidos a tu cuenta');render()}}
  else if(a==='ignorarLocal'){const raw=lsGet(id);if(raw)lsSet(id+'.ignorado',raw);lsDel(id);render()}
@@ -741,7 +792,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='16';
+const APP_VERSION='17';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
