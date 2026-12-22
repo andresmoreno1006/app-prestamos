@@ -12,7 +12,8 @@ const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY, PRIV = process.env.VAPID_PRIV
 if (!URL_ || !PUB || !KEY || !PRIV) { console.log('Faltan datos o secretos; no se envía nada.'); process.exit(0); }
 webpush.setVapidDetails('https://andresmoreno1006.github.io/app-prestamos/', PUB, PRIV);
 
-const H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
+// Las claves nuevas (sb_secret_...) van solo en "apikey"; las antiguas (JWT service_role) también en Authorization.
+const H = KEY.startsWith('sb_') ? { apikey: KEY } : { apikey: KEY, Authorization: 'Bearer ' + KEY };
 async function todo(t) {
   const out = [];
   for (let i = 0; ; i += 1000) {
