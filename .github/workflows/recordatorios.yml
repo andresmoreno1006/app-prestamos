@@ -1,10 +1,10 @@
-# Envía cada mañana (7:00 a. m. hora Colombia) las notificaciones de cobros.
+# Envía cada mañana (8:00 a. m. hora Colombia) las notificaciones de cobros.
 # GitHub puede retrasar las tareas programadas unos minutos.
 name: Recordatorios de cobro
 
 on:
   schedule:
-    - cron: "0 12 * * *"
+    - cron: "0 13 * * *"
   workflow_dispatch:
     inputs:
       prueba:

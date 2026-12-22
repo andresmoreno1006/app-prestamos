@@ -466,7 +466,7 @@ function avisoNotis(){
 }
 function seccionNotis(){
  if(!cloud||!user)return '';
- const t={activas:'<span class="tag ok">Activadas</span> Cada mañana (7:00 a. m.) te llega un aviso con los cobros del día y los atrasados.',
+ const t={activas:'<span class="tag ok">Activadas</span> Cada mañana (8:00 a. m.) te llega un aviso con los cobros del día y los atrasados.',
   inactivas:'Recibe cada mañana un aviso con los cobros del día y los atrasados, sin abrir la app.',
   bloqueadas:'Las bloqueaste para esta app. Para activarlas, ve a los ajustes del celular → Notificaciones → Mis préstamos (o el navegador) y permítelas.',
   no:esIOS&&!instalada()?'En iPhone primero agrega la app a la pantalla de inicio (Safari → Compartir → "Agregar a pantalla de inicio") y ábrela desde el ícono.':'Este navegador no permite notificaciones.','?':'Revisando…'}[notiEstado];
@@ -793,7 +793,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='19';
+const APP_VERSION='20';
 let swReg=null,actualizando=false;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
