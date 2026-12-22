@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "0 12 * * *"
   workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Enviar a todos aunque no tengan cobros (prueba)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,3 +28,4 @@ jobs:
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          PRUEBA: ${{ inputs.prueba }}

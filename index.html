@@ -793,8 +793,8 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='18';
-let swReg=null;
+const APP_VERSION='19';
+let swReg=null,actualizando=false;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
  if(!isSecureContext||location.protocol==='file:'||!navigator.onLine)return;
@@ -802,11 +802,22 @@ async function buscarVersion(){
   swReg?.update().catch(()=>{});
   const v=(await (await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json()).v;
   if(!v||v===APP_VERSION)return;
-  const k='prestamos.recarga.'+v,n=+(sessionStorage.getItem(k)||0);if(n>=2)return;
-  if(dlg.open){setTimeout(buscarVersion,60000);return}
-  sessionStorage.setItem(k,n+1);toast('Actualizando a la versión nueva…');
-  try{const c=await caches.open('prestamos-app');await Promise.all(['./','index.html','config.js','supabase.js','manifest.webmanifest'].map(f=>fetch(f,{cache:'no-store'}).then(r=>r.ok&&c.put(f,r))))}catch(e){}
-  location.reload();
+  if(+v<+APP_VERSION)return;
+  const k='prestamos.recarga.'+v;if(sessionStorage.getItem(k))return;
+  if(dlg.open||actualizando){if(!actualizando)setTimeout(buscarVersion,60000);return}
+  actualizando=true;
+  try{
+   // Descargar primero todo y comprobar que de verdad es la versión nueva (el servidor puede tardar
+   // unos minutos en entregarla); solo entonces guardar y recargar, una sola vez.
+   const fs=['./','index.html','config.js','supabase.js','manifest.webmanifest'];
+   const rs=await Promise.all(fs.map(f=>fetch(f+(f.endsWith('/')?'':'')+'?t='+Date.now(),{cache:'no-store'})));
+   if(rs.some(r=>!r.ok))return;
+   const html=await rs[1].clone().text();
+   if(!html.includes(`APP_VERSION='${v}'`)){setTimeout(buscarVersion,90000);return}
+   const c=await caches.open('prestamos-app');await Promise.all(fs.map((f,i)=>c.put(f,rs[i])));
+   sessionStorage.setItem(k,'1');toast('Actualizando a la versión nueva…');
+   setTimeout(()=>location.reload(),600);
+  }finally{actualizando=false}
  }catch(e){}
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){buscarVersion();refrescar();if(user)revisarNotis().then(render)}});

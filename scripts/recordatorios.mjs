@@ -81,7 +81,12 @@ const money = (v, m) => { try { return new Intl.NumberFormat('es-CO', { style: '
 let enviados = 0, borrados = 0;
 for (const s of subs) {
   const u = porUsuario[s.user_id];
-  if (!u || (!u.nHoy && !u.atrasados.size)) continue;
+  const PRUEBA = process.env.PRUEBA === 'true';
+  if (!PRUEBA && (!u || (!u.nHoy && !u.atrasados.size))) continue;
+  if (PRUEBA && (!u || (!u.nHoy && !u.atrasados.size))) {
+    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: 'Prueba de recordatorios', body: 'Las notificaciones funcionan. Hoy no tienes cobros ni atrasos.', tag: 'prueba' }), { TTL: 3600 }); enviados++; } catch (e) { console.log('Error enviando:', e.statusCode, e.body || e.message); }
+    continue;
+  }
   const partes = [];
   if (u.nHoy) partes.push(`Hoy cobras a ${u.nHoy} cliente${u.nHoy > 1 ? 's' : ''} (${money(u.hoy, u.moneda)})${u.nHoy <= 3 ? ': ' + u.nombresHoy.join(', ') : ''}.`);
   if (u.atrasados.size) partes.push(`${u.atrasados.size} préstamo${u.atrasados.size > 1 ? 's' : ''} atrasado${u.atrasados.size > 1 ? 's' : ''} por ${money(u.atraso, u.moneda)}.`);
