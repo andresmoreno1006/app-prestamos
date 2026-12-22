@@ -210,6 +210,7 @@ async function refrescar(){
 }
 async function cargarUsuario(u){
  salirDemo();
+ setTimeout(()=>revisarNotis().then(render),500);
  user=u;cargando=true;
  const raw=lsGet(cacheKey());let cache=null;try{cache=raw&&JSON.parse(raw)}catch(e){}
  if(cache){db=Object.assign(vacio(),cache.db);synced=cache.synced;pendiente=cache.pendiente;cargando=false}
@@ -226,7 +227,6 @@ async function cargarUsuario(u){
   synced=foto(nuevo);pendiente=false;guardarCache();
  }catch(e){console.error(e);if(!cache)toast('No se pudieron cargar tus datos. Revisa tu internet.')}
  cargando=false;render();
- revisarNotis().then(render);
 }
 if(cloud){
  sb=supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -458,9 +458,10 @@ async function desactivarNotis(){
 }
 function avisoNotis(){
  if(!cloud||!user||user.offline||demo)return '';
- if(lsGet('prestamos.notis.oculto')==='1')return '';
+ if(lsGet('prestamos.notis.oculto')==='1'||notiEstado==='activas'||notiEstado==='?')return '';
  if(esIOS&&!instalada())return `<div class="aviso"><b>Instala la app para recibir recordatorios.</b> En Safari toca Compartir y luego "Agregar a pantalla de inicio". Después ábrela desde el ícono y activa las notificaciones.<div class="row" style="margin-top:8px"><button data-act="ocultarNotis">Ahora no</button></div></div>`;
- if(notiEstado!=='inactivas')return '';
+ if(notiEstado==='no')return `<div class="aviso"><b>Este navegador no permite notificaciones.</b> ${esIOS?'En iPhone necesitas iOS 16.4 o más nuevo y abrir la app desde el ícono de la pantalla de inicio.':'Prueba abriendo la app en Chrome.'}<div class="row" style="margin-top:8px"><button data-act="ocultarNotis">Entendido</button></div></div>`;
+ if(notiEstado==='bloqueadas')return `<div class="aviso"><b>Las notificaciones están bloqueadas.</b> Permítelas en los ajustes del celular para recibir los recordatorios de cobro.<div class="row" style="margin-top:8px"><button data-act="ocultarNotis">Entendido</button></div></div>`;
  return `<div class="aviso"><b>Activa los recordatorios de cobro.</b> Cada mañana te llega una notificación con los cobros del día y los atrasados, sin abrir la app.<div class="row" style="margin-top:8px"><button class="pri" data-act="activarNotis">Activar notificaciones</button><button data-act="ocultarNotis">Ahora no</button></div></div>`;
 }
 function seccionNotis(){
@@ -792,7 +793,7 @@ document.addEventListener('change',ev=>{
 if(!cloud){const id=lsGet(SKEY),u=usuarios().find(x=>x.id===id);if(u)entrarLocal(u)}
 if(cloud)$('#app').innerHTML='<p class="note">Cargando…</p>';else render();
 /* ---------- Actualización automática ---------- */
-const APP_VERSION='17';
+const APP_VERSION='18';
 let swReg=null;
 try{if('serviceWorker' in navigator&&isSecureContext&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>swReg=r).catch(()=>{})}catch(e){}
 async function buscarVersion(){
@@ -808,7 +809,7 @@ async function buscarVersion(){
   location.reload();
  }catch(e){}
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){buscarVersion();refrescar()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){buscarVersion();refrescar();if(user)revisarNotis().then(render)}});
 setInterval(()=>{if(document.visibilityState==='visible')refrescar()},2*60*1000);
 addEventListener('online',buscarVersion);setInterval(buscarVersion,30*60*1000);setTimeout(buscarVersion,3000);
 }
